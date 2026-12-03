@@ -534,3 +534,25 @@ body.dragging .board { scroll-snap-type: none; }
 .dt-row input:focus { border-color: var(--text-3); }
 .dt-hint { font-size: 12.5px; margin-top: -6px; }
 .dt-hint.bad { color: var(--danger); }
+
+/* Zeit-Gruppe im Termin-Dialog: Start, Ende, Wiederholen zusammen */
+.time-group {
+  display: grid; gap: 8px; padding: 12px; border-radius: 12px;
+  background: var(--surface-3); border: 1px solid var(--line-2);
+}
+:root[data-theme="light"] .time-group { background: #eeece7; }
+.tg-row { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; }
+.tg-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.time-group .dt-row input, .time-group select {
+  width: 100%; padding: 9px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg);
+  font-size: 16px; color: var(--text); outline: none; -webkit-appearance: none; appearance: none; min-width: 0;
+}
+.time-group .repeat-custom { margin-left: 90px; background: var(--bg); padding: 10px; }
+.time-group .dt-hint { margin: -2px 0 0 90px; color: var(--danger); font-size: 12.5px; }
+.time-group #rep-end { display: grid; }
+.time-group #rep-end[hidden] { display: none; }
+@media (max-width: 340px) {
+  .tg-row { grid-template-columns: 1fr; gap: 4px; }
+  .time-group .repeat-custom, .time-group .dt-hint { margin-left: 0; }
+}
+.dt-row.until-row { grid-template-columns: 1fr 1.3fr; }

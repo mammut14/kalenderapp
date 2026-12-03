@@ -1286,26 +1286,28 @@ function openEventSheet(ev, defaults = {}) {
     <h3>${isNew ? 'Neuer Termin' : 'Termin'}</h3>
     <form class="form" id="ev-form" autocomplete="off">
       <label>Titel<input type="text" name="title" value="${esc(ev?.title)}" placeholder="z. B. Zahnarzt, Vorlesung, Training" required autofocus></label>
-      <div class="field-like"><span>Start</span><div class="dt-row">
+      <div class="time-group">
+      <div class="tg-row"><span class="tg-label">Start</span><div class="dt-row">
         <input type="date" name="date" value="${date}" required aria-label="Startdatum">
         <input type="time" name="start" value="${start}" step="300" required aria-label="Startzeit">
       </div></div>
-      <div class="field-like"><span>Ende</span><div class="dt-row">
+      <div class="tg-row"><span class="tg-label">Ende</span><div class="dt-row">
         <input type="date" name="endDate" value="${endDate}" required aria-label="Enddatum">
         <input type="time" name="end" value="${end}" step="300" required aria-label="Endzeit">
       </div></div>
-      <div class="dt-hint muted" id="dt-hint"></div>
-      <label>Wiederholen<select name="freq">${Object.entries(REPEAT_LABELS).map(([v, l]) => `<option value="${v}" ${r.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="dt-hint" id="dt-hint" hidden></div>
+      <div class="tg-row"><span class="tg-label">Wiederholen</span><select name="freq" aria-label="Wiederholen">${Object.entries(REPEAT_LABELS).map(([v, l]) => `<option value="${v}" ${r.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="repeat-custom" id="rep-custom" ${r.freq === 'custom' ? '' : 'hidden'}>
         <div class="rep-every"><span>Alle</span><input type="number" name="interval" min="1" max="99" inputmode="numeric" value="${r.interval || 1}"><select name="unit">${unitOpt('day', 'Tage')}${unitOpt('week', 'Wochen')}${unitOpt('month', 'Monate')}${unitOpt('year', 'Jahre')}</select></div>
         <div class="rep-days" id="rep-days" ${r.unit === 'week' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-wd="${d}" class="${r.weekdays.includes(d) ? 'on' : ''}">${WD[d]}</button>`).join('')}</div>
         <div class="rep-sum muted" id="rep-sum"></div>
       </div>
       <div id="rep-end" ${r.freq === 'none' ? 'hidden' : ''}>
-        <div class="two">
-          <label>Endet<select name="endmode"><option value="never" ${r.until ? '' : 'selected'}>Nie</option><option value="until" ${r.until ? 'selected' : ''}>Am Datum</option></select></label>
-          <label id="until-wrap" ${r.until ? '' : 'hidden'}>Letzter Termin<input type="date" name="until" value="${r.until || addDays(date, 90)}"></label>
-        </div>
+        <div class="tg-row"><span class="tg-label">Endet</span><div class="dt-row until-row">
+          <select name="endmode" aria-label="Endet"><option value="never" ${r.until ? '' : 'selected'}>Nie</option><option value="until" ${r.until ? 'selected' : ''}>Am Datum</option></select>
+          <input type="date" name="until" id="until-wrap" value="${r.until || addDays(date, 90)}" aria-label="Letzter Termin" ${r.until ? '' : 'hidden'}>
+        </div></div>
+      </div>
       </div>
       <div class="field-like"><span>Kategorie</span>${catPicker(ev ? ev.questId : (state.ui.addQuest || ''), { id: 'ev-cat', cls: 'wide' })}</div>
       <label>Notizen<textarea name="notes" placeholder="Ort, Details…">${esc(ev?.notes)}</textarea></label>
@@ -1332,10 +1334,8 @@ function openEventSheet(ev, defaults = {}) {
     const hint = () => {
       const d = endMs() - startMs();
       const box = sheet.querySelector('#dt-hint');
-      if (d <= 0) { box.textContent = 'Das Ende liegt vor dem Start.'; box.classList.add('bad'); return; }
-      box.classList.remove('bad');
-      const days = Math.floor(d / 864e5), rest = d % 864e5;
-      box.textContent = 'Dauer: ' + (days ? days + (days === 1 ? ' Tag ' : ' Tage ') : '') + (rest ? fmtHM(rest) : '');
+      box.hidden = d > 0;
+      box.textContent = d > 0 ? '' : 'Das Ende liegt vor dem Start.';
     };
     const moveEnd = () => {
       if (!el.date.value || !el.start.value) return;
