@@ -9,7 +9,8 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 
 - **Heute** – Aufgabenliste mit Filter nach Kategorie, Done-Liste. Daneben das **Logbuch**: keine
   Zeitblöcke, sondern die tatsächlich gearbeitete Zeit. Stunden heute und diese Woche.
-- **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Reihenfolge per ▲▼,
+- **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Aufgaben per Ziehen
+  in einen anderen Tag verschieben (iPhone: lange drücken, dann ziehen). Reihenfolge per Ziehen oder ▲▼,
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
 - **Kalender** – Wochenansicht der tatsächlich gearbeiteten Zeit als farbige Blöcke je Kategorie.
 - **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt

@@ -551,6 +551,7 @@ VIEWS.planBind = () => {
   if (rendered === 'plan' && boardScroll != null) board.scrollLeft = boardScroll;
   board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
   $('#plan-today').onclick = () => scrollBoardToToday(true);
+  enableBoardDrag(board);
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
     f.addEventListener('submit', e => {
@@ -565,6 +566,142 @@ VIEWS.planBind = () => {
   });
 };
 let boardScroll = null;
+
+// ---------------------------------------------------------------- Ziehen & Ablegen im Wochen-Board
+// Maus: gedrückt halten und ziehen. Touch (iPhone): kurz lange drücken, dann ziehen.
+function enableBoardDrag(board) {
+  let drag = null;        // laufender Ziehvorgang
+  let pending = null;     // gedrückt, aber noch nicht gestartet
+  let suppressClick = false;
+
+  const draggable = el => {
+    const li = el.closest('.task');
+    if (!li || !board.contains(li) || li.classList.contains('done')) return null;
+    if (el.closest('button, input, select, textarea, a')) return null;
+    return li;
+  };
+
+  function start(li, x, y) {
+    const r = li.getBoundingClientRect();
+    const ghost = li.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+    document.body.appendChild(ghost);
+    li.classList.add('drag-source');
+    const line = document.createElement('li');
+    line.className = 'drop-line';
+    drag = { li, task: taskById(li.dataset.id), ghost, line, offX: x - r.left, offY: y - r.top, x, y, col: null, before: null };
+    document.body.classList.add('dragging');
+    move(x, y);
+    autoScroll();
+  }
+
+  function move(x, y) {
+    if (!drag) return;
+    drag.x = x; drag.y = y;
+    drag.ghost.style.transform = `translate(${x - drag.offX - parseFloat(drag.ghost.style.left)}px, ${y - drag.offY - parseFloat(drag.ghost.style.top)}px) rotate(1.5deg)`;
+    const under = document.elementFromPoint(x, y);
+    const col = under && under.closest('.board-col');
+    if (col !== drag.col) {
+      drag.col?.classList.remove('drop-target');
+      col?.classList.add('drop-target');
+      drag.col = col;
+    }
+    if (!col) { drag.line.remove(); drag.before = null; return; }
+    const ul = col.querySelector('.tasks');
+    const items = [...ul.querySelectorAll('.task:not(.done)')].filter(li => li !== drag.li);
+    const before = items.find(li => { const r = li.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
+    drag.before = before;
+    const firstDone = ul.querySelector('.task.done');
+    ul.insertBefore(drag.line, before || firstDone || null);
+  }
+
+  // Am Rand automatisch scrollen (seitlich im Board, senkrecht auf der Seite)
+  function autoScroll() {
+    if (!drag) return;
+    const r = board.getBoundingClientRect();
+    const edge = 48;
+    if (drag.x < r.left + edge) board.scrollLeft -= 14;
+    else if (drag.x > r.right - edge) board.scrollLeft += 14;
+    if (drag.y < 90) window.scrollBy(0, -12);
+    else if (drag.y > innerHeight - 110) window.scrollBy(0, 12);
+    move(drag.x, drag.y);
+    requestAnimationFrame(autoScroll);
+  }
+
+  function end(cancel) {
+    if (!drag) return;
+    const { task, col, before, ghost, li, line } = drag;
+    drag = null;
+    ghost.remove(); line.remove(); li.classList.remove('drag-source');
+    document.body.classList.remove('dragging');
+    col?.classList.remove('drop-target');
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 50);
+    if (cancel || !col || !task) return;
+    const day = col.dataset.day || null;
+    const list = (day ? tasksOn(day).filter(t => !t.done) : backlog()).filter(t => t !== task);
+    const beforeTask = before ? taskById(before.dataset.id) : null;
+    const i = beforeTask ? list.indexOf(beforeTask) : list.length;
+    const prev = list[i - 1], next = list[i];
+    let order;
+    if (prev && next) order = (prev.order + next.order) / 2;
+    else if (prev) order = prev.order + 1;
+    else if (next) order = next.order - 1;
+    else order = 1;
+    const moved = task.date !== day;
+    task.date = day; task.order = order;
+    save(); render();
+    if (moved) toast('Verschoben auf ' + (day ? relDay(day) + ', ' + shortDate(day) : 'Später'));
+  }
+
+  // --- Maus / Stift
+  board.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    const li = draggable(e.target);
+    if (!li) return;
+    pending = { li, x: e.clientX, y: e.clientY };
+    const onMove = ev => {
+      if (pending && Math.hypot(ev.clientX - pending.x, ev.clientY - pending.y) > 6) {
+        start(pending.li, ev.clientX, ev.clientY); pending = null;
+      } else if (drag) { ev.preventDefault(); move(ev.clientX, ev.clientY); }
+    };
+    const onUp = () => {
+      pending = null; end(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  // --- Touch (langes Drücken)
+  let timer = null;
+  board.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    const li = draggable(e.target);
+    if (!li) return;
+    const t = e.touches[0];
+    pending = { li, x: t.clientX, y: t.clientY };
+    timer = setTimeout(() => {
+      if (!pending) return;
+      start(pending.li, pending.x, pending.y);
+      pending = null;
+      navigator.vibrate?.(12);
+    }, 380);
+  }, { passive: true });
+  board.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (drag) { e.preventDefault(); move(t.clientX, t.clientY); return; }
+    if (pending && Math.hypot(t.clientX - pending.x, t.clientY - pending.y) > 8) { clearTimeout(timer); pending = null; }
+  }, { passive: false });
+  board.addEventListener('touchend', () => { clearTimeout(timer); pending = null; if (drag) end(false); });
+  board.addEventListener('touchcancel', () => { clearTimeout(timer); pending = null; end(true); });
+  board.addEventListener('contextmenu', e => { if (drag || e.target.closest('.task')) e.preventDefault(); });
+
+  // Nach dem Ablegen keinen Klick auslösen (sonst öffnet sich der Bearbeiten-Dialog)
+  board.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape' && drag) end(true); });
+}
 
 VIEWS.fokus = () => {
   const t = focusTask();
