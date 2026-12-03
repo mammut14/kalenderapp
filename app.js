@@ -482,9 +482,20 @@ function occursOn(e, k) {
 function isRecurring(e) { return !!(e.repeat && e.repeat.freq && e.repeat.freq !== 'none'); }
 // Liefert die Termine eines Tages, wiederkehrende als Kopie mit dem Datum dieses Tages.
 function eventsOn(k) {
-  return (state.events || []).filter(e => occursOn(e, k))
-    .map(e => (e.date === k ? e : Object.assign({}, e, { date: k, occurrenceOf: e.id })))
-    .sort((a, b) => a.start.localeCompare(b.start));
+  const out = [];
+  const dayStart = dtMs(k, '00:00'), dayEnd = dtMs(addDays(k, 1), '00:00');
+  for (const e of state.events || []) {
+    const span = evSpan(e);
+    for (let d = 0; d <= span; d++) {
+      const startDay = addDays(k, -d);
+      if (!occursOn(e, startDay)) continue;
+      const occ = startDay === e.date ? Object.assign({}, e) : Object.assign({}, e, { date: startDay, endDate: addDays(startDay, span), occurrenceOf: e.id });
+      occ.endDate = addDays(startDay, span);
+      const [a, b] = evMs(occ);
+      if (b > dayStart && a < dayEnd) { occ.day = k; out.push(occ); }
+    }
+  }
+  return out.sort((x, y) => evMs(x)[0] - evMs(y)[0]);
 }
 function findEvent(id) { return (state.events || []).find(e => e.id === id); }
 function openEventFromEl(el) {
@@ -500,13 +511,13 @@ function repeatSummary(r) {
   if (r.unit === 'week' && r.weekdays && r.weekdays.length) t += ' am ' + [1, 2, 3, 4, 5, 6, 0].filter(d => r.weekdays.includes(d)).map(d => WD[d]).join(', ');
   return t;
 }
+function dtMs(k, hhmm) { const d = parseKey(k); const [h, m] = hhmm.split(':').map(Number); d.setHours(h, m, 0, 0); return d.getTime(); }
+function evSpan(e) { return Math.max(0, dayNum(e.endDate || e.date) - dayNum(e.date)); } // Anzahl Folgetage
 function evMs(e) {
-  const d = parseKey(e.date);
-  const [sh, sm] = e.start.split(':').map(Number), [eh, em] = e.end.split(':').map(Number);
-  const st = new Date(d); st.setHours(sh, sm, 0, 0);
-  const en = new Date(d); en.setHours(eh, em, 0, 0);
-  if (en <= st) en.setTime(st.getTime() + 30 * 60000);
-  return [st.getTime(), en.getTime()];
+  const st = dtMs(e.date, e.start);
+  let en = dtMs(addDays(e.date, evSpan(e)), e.end);
+  if (en <= st) en = st + 30 * 60000;
+  return [st, en];
 }
 function evColor(e) { const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
 
@@ -533,7 +544,7 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const w = region / nL;
     const h = Math.max(compact ? 12 : 18, (en - st) / 36e5 * px);
     html += `<div class="ev" data-ev="${x.e.id}" data-date="${x.e.date}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
-      ${h >= 14 ? `<b>${esc(x.e.title)}</b>` : ''}${h >= (compact ? 32 : 30) ? `<small>${x.e.start} – ${x.e.end}</small>` : ''}</div>`;
+      ${h >= 14 ? `<b>${esc(x.e.title)}</b>` : ''}${h >= (compact ? 32 : 30) ? `<small>${evSpan(x.e) ? `${shortDate(x.e.date)} ${x.e.start} – ${shortDate(x.e.endDate)} ${x.e.end}` : `${x.e.start} – ${x.e.end}`}</small>` : ''}</div>`;
   }
   for (const s of sess) {
     const task = taskById(s.taskId);
@@ -562,7 +573,10 @@ function addMinutes(hhmm, m) {
 }
 function eventRow(e) {
   const c = evColor(e);
-  return `<li class="ev-row" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">${e.start}<br><small>${e.end}</small></span><span class="ev-title">${esc(e.title)}</span>${isRecurring(e) ? '<span class="ev-rep" title="Wiederholt sich">↻</span>' : ''}</li>`;
+  const k = e.day || e.date;
+  const top = e.date === k ? e.start : '…';
+  const bottom = (e.endDate || e.date) === k ? e.end : (e.date === k ? 'bis ' + shortDate(e.endDate) : '…');
+  return `<li class="ev-row" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">${top}<br><small>${bottom}</small></span><span class="ev-title">${esc(e.title)}</span>${isRecurring(e) ? '<span class="ev-rep" title="Wiederholt sich">↻</span>' : ''}</li>`;
 }
 
 // Tages-Logbuch: links die Uhrzeit, rechts die tatsächlich gearbeitete Zeit.
@@ -1261,8 +1275,10 @@ function openEventSheet(ev, defaults = {}) {
   const recurring = !isNew && isRecurring(ev);
   const occDate = defaults.occDate || (ev ? ev.date : null);
   const start = ev ? ev.start : (defaults.start || pad(Math.min(23, new Date().getHours() + 1)) + ':00');
-  const end = ev ? ev.end : addMinutes(start, 60);
   const date = ev ? occDate : (defaults.date || todayKey());
+  let end, endDate;
+  if (ev) { end = ev.end; endDate = addDays(date, evSpan(ev)); }
+  else { const e0 = dtMs(date, start) + 60 * 60000; const d0 = new Date(e0); endDate = dateKey(d0); end = fmtTime(e0); }
   const r = Object.assign({ freq: 'none', interval: 1, unit: 'week', weekdays: [], until: null }, ev?.repeat || {});
   if (!r.weekdays.length) r.weekdays = [parseKey(ev ? ev.date : date).getDay()];
   const unitOpt = (v, l) => `<option value="${v}" ${r.unit === v ? 'selected' : ''}>${l}</option>`;
@@ -1270,11 +1286,15 @@ function openEventSheet(ev, defaults = {}) {
     <h3>${isNew ? 'Neuer Termin' : 'Termin'}</h3>
     <form class="form" id="ev-form" autocomplete="off">
       <label>Titel<input type="text" name="title" value="${esc(ev?.title)}" placeholder="z. B. Zahnarzt, Vorlesung, Training" required autofocus></label>
-      <label>Datum<input type="date" name="date" value="${date}" required></label>
-      <div class="two">
-        <label>Beginn<input type="time" name="start" value="${start}" step="300" required></label>
-        <label>Ende<input type="time" name="end" value="${end}" step="300" required></label>
-      </div>
+      <div class="field-like"><span>Start</span><div class="dt-row">
+        <input type="date" name="date" value="${date}" required aria-label="Startdatum">
+        <input type="time" name="start" value="${start}" step="300" required aria-label="Startzeit">
+      </div></div>
+      <div class="field-like"><span>Ende</span><div class="dt-row">
+        <input type="date" name="endDate" value="${endDate}" required aria-label="Enddatum">
+        <input type="time" name="end" value="${end}" step="300" required aria-label="Endzeit">
+      </div></div>
+      <div class="dt-hint muted" id="dt-hint"></div>
       <label>Wiederholen<select name="freq">${Object.entries(REPEAT_LABELS).map(([v, l]) => `<option value="${v}" ${r.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="repeat-custom" id="rep-custom" ${r.freq === 'custom' ? '' : 'hidden'}>
         <div class="rep-every"><span>Alle</span><input type="number" name="interval" min="1" max="99" inputmode="numeric" value="${r.interval || 1}"><select name="unit">${unitOpt('day', 'Tage')}${unitOpt('week', 'Wochen')}${unitOpt('month', 'Monate')}${unitOpt('year', 'Jahre')}</select></div>
@@ -1305,9 +1325,29 @@ function openEventSheet(ev, defaults = {}) {
     let weekdays = r.weekdays.slice();
     // Beginn verschieben -> Ende behält die Dauer
     const toMin = x => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
-    let dur = Math.max(15, toMin(end) - toMin(start));
-    el.start.addEventListener('change', () => { if (el.start.value) el.end.value = addMinutes(el.start.value, dur); });
-    el.end.addEventListener('change', () => { const d = toMin(el.end.value) - toMin(el.start.value); if (d > 0) dur = d; });
+    // Dauer merken: Wird der Start verschoben, wandert das Ende mit.
+    const startMs = () => dtMs(el.date.value || date, el.start.value || '00:00');
+    const endMs = () => dtMs(el.endDate.value || el.date.value || date, el.end.value || '00:00');
+    let dur = Math.max(15 * 60000, endMs() - startMs());
+    const hint = () => {
+      const d = endMs() - startMs();
+      const box = sheet.querySelector('#dt-hint');
+      if (d <= 0) { box.textContent = 'Das Ende liegt vor dem Start.'; box.classList.add('bad'); return; }
+      box.classList.remove('bad');
+      const days = Math.floor(d / 864e5), rest = d % 864e5;
+      box.textContent = 'Dauer: ' + (days ? days + (days === 1 ? ' Tag ' : ' Tage ') : '') + (rest ? fmtHM(rest) : '');
+    };
+    const moveEnd = () => {
+      if (!el.date.value || !el.start.value) return;
+      const e1 = startMs() + dur;
+      el.endDate.value = dateKey(new Date(e1)); el.end.value = fmtTime(e1); hint();
+    };
+    el.date.addEventListener('change', moveEnd);
+    el.start.addEventListener('change', moveEnd);
+    const endChanged = () => { const d = endMs() - startMs(); if (d > 0) dur = d; hint(); };
+    el.end.addEventListener('change', endChanged);
+    el.endDate.addEventListener('change', endChanged);
+    hint();
 
     const readRepeat = () => {
       const freq = el.freq.value;
@@ -1353,23 +1393,25 @@ function openEventSheet(ev, defaults = {}) {
       e.preventDefault();
       const title = el.title.value.trim();
       if (!title) return;
-      let st = el.start.value, en = el.end.value;
-      if (en <= st) en = addMinutes(st, 30);
       const newDate = el.date.value || date;
+      let st = el.start.value, en = el.end.value, newEndDate = el.endDate.value || newDate;
+      if (endMs() <= startMs()) { const e1 = startMs() + 30 * 60000; newEndDate = dateKey(new Date(e1)); en = fmtTime(e1); }
       const base = { title, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: el.notes.value };
       const repeat = readRepeat();
-      if (isNew) { state.events.push({ id: uid(), ...base, date: newDate, repeat, exceptions: [] }); return finish('Termin eingetragen'); }
-      if (!recurring) { Object.assign(ev, base, { date: newDate, repeat }); return finish('Termin gespeichert'); }
+      const spanDays = Math.max(0, dayNum(newEndDate) - dayNum(newDate));
+      if (isNew) { state.events.push({ id: uid(), ...base, date: newDate, endDate: newEndDate, repeat, exceptions: [] }); return finish('Termin eingetragen'); }
+      if (!recurring) { Object.assign(ev, base, { date: newDate, endDate: newEndDate, repeat }); return finish('Termin gespeichert'); }
       ask('Dieser Termin wiederholt sich. Was möchtest du ändern?', [
         { label: 'Nur diesen Termin', run: () => {
           ev.exceptions = [...(ev.exceptions || []), occDate];
-          state.events.push({ id: uid(), ...base, date: newDate, repeat: { freq: 'none' }, exceptions: [] });
+          state.events.push({ id: uid(), ...base, date: newDate, endDate: newEndDate, repeat: { freq: 'none' }, exceptions: [] });
           finish('Dieser Termin wurde geändert');
         } },
         { label: 'Alle Termine', cls: 'primary', run: () => {
           // Datum verschoben? Dann die ganze Serie um dieselbe Anzahl Tage verschieben.
           const shift = dayNum(newDate) - dayNum(occDate);
-          Object.assign(ev, base, { repeat, date: shift ? addDays(ev.date, shift) : ev.date });
+          const sd = shift ? addDays(ev.date, shift) : ev.date;
+          Object.assign(ev, base, { repeat, date: sd, endDate: addDays(sd, spanDays) });
           if (shift) ev.exceptions = (ev.exceptions || []).map(x => addDays(x, shift));
           finish('Alle Termine wurden geändert');
         } },

@@ -524,3 +524,13 @@ body.dragging .board { scroll-snap-type: none; }
 .choice p { margin: 0 0 10px; font-size: 14px; }
 .choice-btns { display: grid; gap: 8px; }
 .ev-row .ev-rep { margin-left: auto; color: var(--text-3); font-size: 14px; }
+
+/* Start/Ende mit Datum und Uhrzeit */
+.dt-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
+.dt-row input {
+  width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg);
+  font-size: 16px; color: var(--text); outline: none; -webkit-appearance: none; appearance: none; min-width: 0;
+}
+.dt-row input:focus { border-color: var(--text-3); }
+.dt-hint { font-size: 12.5px; margin-top: -6px; }
+.dt-hint.bad { color: var(--danger); }

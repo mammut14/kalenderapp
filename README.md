@@ -12,7 +12,8 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 - **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Aufgaben per Ziehen
   in einen anderen Tag verschieben (iPhone: lange drücken, dann ziehen). Reihenfolge per Ziehen oder ▲▼,
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
-- **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt) als volle Blöcke und die
+- **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt; Start und Ende jeweils mit Datum und
+  Uhrzeit, also auch über mehrere Tage) als volle Blöcke und die
   tatsächlich gearbeitete Zeit schraffiert. Auf eine freie Uhrzeit tippen oder „+ Termin“ legt einen Termin an.
   Termine erscheinen auch in „Heute“, im Logbuch und in den Plan-Spalten. Wiederholen: nie, täglich, wöchentlich,
   alle 2 Wochen, monatlich, jährlich oder eigen (alle N Tage/Wochen/Monate/Jahre, bei Wochen mit Wochentagen),
