@@ -444,7 +444,62 @@ function questOptions(selected, emptyLabel = 'Ohne Kategorie') {
 
 // ---------------------------------------------------------------- Termine (feste Zeitblöcke)
 const EV_DEFAULT = '#7c8496';
-function eventsOn(k) { return (state.events || []).filter(e => e.date === k).sort((a, b) => a.start.localeCompare(b.start)); }
+// Wiederholung: e.repeat = { freq: 'none'|'daily'|'weekly'|'biweekly'|'monthly'|'yearly'|'custom',
+//   interval, unit: 'day'|'week'|'month'|'year', weekdays: [0..6], until: 'YYYY-MM-DD'|null }, e.exceptions = [dateKeys]
+const REPEAT_LABELS = { none: 'Nie', daily: 'Täglich', weekly: 'Wöchentlich', biweekly: 'Alle 2 Wochen', monthly: 'Monatlich', yearly: 'Jährlich', custom: 'Eigen …' };
+function dayNum(k) { const [y, m, d] = k.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); }
+function occursOn(e, k) {
+  const r = e.repeat;
+  if (!r || r.freq === 'none') return e.date === k;
+  if (k < e.date) return false;
+  if (r.until && k > r.until) return false;
+  if (e.exceptions && e.exceptions.includes(k)) return false;
+  const a = parseKey(e.date), b = parseKey(k);
+  const diff = dayNum(k) - dayNum(e.date);
+  const sameDom = a.getDate() === b.getDate();
+  const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+  switch (r.freq) {
+    case 'daily': return true;
+    case 'weekly': return diff % 7 === 0;
+    case 'biweekly': return diff % 14 === 0;
+    case 'monthly': return sameDom;
+    case 'yearly': return sameDom && a.getMonth() === b.getMonth();
+    case 'custom': {
+      const n = Math.max(1, r.interval || 1);
+      if (r.unit === 'day') return diff % n === 0;
+      if (r.unit === 'week') {
+        const days = r.weekdays && r.weekdays.length ? r.weekdays : [a.getDay()];
+        const weeks = Math.round((dayNum(startOfWeek(k)) - dayNum(startOfWeek(e.date))) / 7);
+        return weeks % n === 0 && days.includes(b.getDay());
+      }
+      if (r.unit === 'month') return sameDom && months % n === 0;
+      if (r.unit === 'year') return sameDom && a.getMonth() === b.getMonth() && (b.getFullYear() - a.getFullYear()) % n === 0;
+      return false;
+    }
+  }
+  return false;
+}
+function isRecurring(e) { return !!(e.repeat && e.repeat.freq && e.repeat.freq !== 'none'); }
+// Liefert die Termine eines Tages, wiederkehrende als Kopie mit dem Datum dieses Tages.
+function eventsOn(k) {
+  return (state.events || []).filter(e => occursOn(e, k))
+    .map(e => (e.date === k ? e : Object.assign({}, e, { date: k, occurrenceOf: e.id })))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+function findEvent(id) { return (state.events || []).find(e => e.id === id); }
+function openEventFromEl(el) {
+  const ev = el && findEvent(el.dataset.ev);
+  if (ev) openEventSheet(ev, { occDate: el.dataset.date || ev.date });
+}
+function repeatSummary(r) {
+  if (!r || r.freq === 'none') return '';
+  if (r.freq !== 'custom') return REPEAT_LABELS[r.freq];
+  const n = Math.max(1, r.interval || 1);
+  const unit = { day: ['Tag', 'Tage'], week: ['Woche', 'Wochen'], month: ['Monat', 'Monate'], year: ['Jahr', 'Jahre'] }[r.unit] || ['', ''];
+  let t = n === 1 ? { day: 'Jeden Tag', week: 'Jede Woche', month: 'Jeden Monat', year: 'Jedes Jahr' }[r.unit] : `Alle ${n} ${unit[1]}`;
+  if (r.unit === 'week' && r.weekdays && r.weekdays.length) t += ' am ' + [1, 2, 3, 4, 5, 6, 0].filter(d => r.weekdays.includes(d)).map(d => WD[d]).join(', ');
+  return t;
+}
 function evMs(e) {
   const d = parseKey(e.date);
   const [sh, sm] = e.start.split(':').map(Number), [eh, em] = e.end.split(':').map(Number);
@@ -477,7 +532,7 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const region = withSess ? SPLIT : 100;
     const w = region / nL;
     const h = Math.max(compact ? 12 : 18, (en - st) / 36e5 * px);
-    html += `<div class="ev" data-ev="${x.e.id}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
+    html += `<div class="ev" data-ev="${x.e.id}" data-date="${x.e.date}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
       ${h >= 14 ? `<b>${esc(x.e.title)}</b>` : ''}${h >= (compact ? 32 : 30) ? `<small>${x.e.start} – ${x.e.end}</small>` : ''}</div>`;
   }
   for (const s of sess) {
@@ -507,7 +562,7 @@ function addMinutes(hhmm, m) {
 }
 function eventRow(e) {
   const c = evColor(e);
-  return `<li class="ev-row" data-ev="${e.id}" style="--qc:${c}"><span class="ev-time">${e.start}<br><small>${e.end}</small></span><span class="ev-title">${esc(e.title)}</span></li>`;
+  return `<li class="ev-row" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">${e.start}<br><small>${e.end}</small></span><span class="ev-title">${esc(e.title)}</span>${isRecurring(e) ? '<span class="ev-rep" title="Wiederholt sich">↻</span>' : ''}</li>`;
 }
 
 // Tages-Logbuch: links die Uhrzeit, rechts die tatsächlich gearbeitete Zeit.
@@ -524,7 +579,7 @@ function logbook(k) {
 function bindLogbook(root) {
   root.addEventListener('click', e => {
     const ev = e.target.closest('[data-ev]');
-    if (ev) { const x = state.events.find(y => y.id === ev.dataset.ev); if (x) openEventSheet(x); return; }
+    if (ev) { openEventFromEl(ev); return; }
     const b = e.target.closest('[data-sess]');
     if (!b) {
       const area = e.target.closest('.cal-col[data-day], .timeline[data-day]');
@@ -630,7 +685,7 @@ VIEWS.heuteBind = () => {
   });
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
   $('#add-event').addEventListener('click', () => openEventSheet(null, { date: todayKey() }));
-  $('#today-events')?.addEventListener('click', e => { const li = e.target.closest('[data-ev]'); const x = li && state.events.find(y => y.id === li.dataset.ev); if (x) openEventSheet(x); });
+  $('#today-events')?.addEventListener('click', e => openEventFromEl(e.target.closest('[data-ev]')));
 };
 
 let planScrolled = false;
@@ -682,7 +737,7 @@ VIEWS.planBind = () => {
   board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
   $('#plan-today').onclick = () => scrollBoardToToday(true);
   enableBoardDrag(board);
-  board.addEventListener('click', e => { const li = e.target.closest('.ev-row[data-ev]'); const x = li && state.events.find(y => y.id === li.dataset.ev); if (x) openEventSheet(x); });
+  board.addEventListener('click', e => openEventFromEl(e.target.closest('.ev-row[data-ev]')));
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
     f.addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); f.querySelector('input').focus(); });
@@ -1203,9 +1258,14 @@ function openSessionSheet(s) {
 
 function openEventSheet(ev, defaults = {}) {
   const isNew = !ev;
+  const recurring = !isNew && isRecurring(ev);
+  const occDate = defaults.occDate || (ev ? ev.date : null);
   const start = ev ? ev.start : (defaults.start || pad(Math.min(23, new Date().getHours() + 1)) + ':00');
   const end = ev ? ev.end : addMinutes(start, 60);
-  const date = ev ? ev.date : (defaults.date || todayKey());
+  const date = ev ? occDate : (defaults.date || todayKey());
+  const r = Object.assign({ freq: 'none', interval: 1, unit: 'week', weekdays: [], until: null }, ev?.repeat || {});
+  if (!r.weekdays.length) r.weekdays = [parseKey(ev ? ev.date : date).getDay()];
+  const unitOpt = (v, l) => `<option value="${v}" ${r.unit === v ? 'selected' : ''}>${l}</option>`;
   openSheet(`
     <h3>${isNew ? 'Neuer Termin' : 'Termin'}</h3>
     <form class="form" id="ev-form" autocomplete="off">
@@ -1215,9 +1275,25 @@ function openEventSheet(ev, defaults = {}) {
         <label>Beginn<input type="time" name="start" value="${start}" step="300" required></label>
         <label>Ende<input type="time" name="end" value="${end}" step="300" required></label>
       </div>
+      <label>Wiederholen<select name="freq">${Object.entries(REPEAT_LABELS).map(([v, l]) => `<option value="${v}" ${r.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="repeat-custom" id="rep-custom" ${r.freq === 'custom' ? '' : 'hidden'}>
+        <div class="rep-every"><span>Alle</span><input type="number" name="interval" min="1" max="99" inputmode="numeric" value="${r.interval || 1}"><select name="unit">${unitOpt('day', 'Tage')}${unitOpt('week', 'Wochen')}${unitOpt('month', 'Monate')}${unitOpt('year', 'Jahre')}</select></div>
+        <div class="rep-days" id="rep-days" ${r.unit === 'week' ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-wd="${d}" class="${r.weekdays.includes(d) ? 'on' : ''}">${WD[d]}</button>`).join('')}</div>
+        <div class="rep-sum muted" id="rep-sum"></div>
+      </div>
+      <div id="rep-end" ${r.freq === 'none' ? 'hidden' : ''}>
+        <div class="two">
+          <label>Endet<select name="endmode"><option value="never" ${r.until ? '' : 'selected'}>Nie</option><option value="until" ${r.until ? 'selected' : ''}>Am Datum</option></select></label>
+          <label id="until-wrap" ${r.until ? '' : 'hidden'}>Letzter Termin<input type="date" name="until" value="${r.until || addDays(date, 90)}"></label>
+        </div>
+      </div>
       <div class="field-like"><span>Kategorie</span>${catPicker(ev ? ev.questId : (state.ui.addQuest || ''), { id: 'ev-cat', cls: 'wide' })}</div>
       <label>Notizen<textarea name="notes" placeholder="Ort, Details…">${esc(ev?.notes)}</textarea></label>
-      <div class="actions">
+      <div class="choice" id="ev-choice" hidden>
+        <p id="ev-choice-q"></p>
+        <div class="choice-btns" id="ev-choice-btns"></div>
+      </div>
+      <div class="actions" id="ev-actions">
         ${isNew ? '' : '<button type="button" class="btn ghost danger" id="ev-del">Löschen</button>'}
         <span class="spacer"></span>
         <button type="button" class="btn" id="ev-cancel">Abbrechen</button>
@@ -1225,31 +1301,99 @@ function openEventSheet(ev, defaults = {}) {
       </div>
     </form>`, sheet => {
     const f = sheet.querySelector('#ev-form');
+    const el = f.elements;
+    let weekdays = r.weekdays.slice();
     // Beginn verschieben -> Ende behält die Dauer
-    let dur = (() => { const [a, b] = [start, end].map(x => x.split(':').map(Number)).map(([h, m]) => h * 60 + m); return Math.max(15, b - a); })();
-    f.elements.start.addEventListener('change', () => { if (f.elements.start.value) f.elements.end.value = addMinutes(f.elements.start.value, dur); });
-    f.elements.end.addEventListener('change', () => {
-      const [a, b] = [f.elements.start.value, f.elements.end.value].map(x => x.split(':').map(Number)).map(([h, m]) => h * 60 + m);
-      if (b > a) dur = b - a;
+    const toMin = x => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
+    let dur = Math.max(15, toMin(end) - toMin(start));
+    el.start.addEventListener('change', () => { if (el.start.value) el.end.value = addMinutes(el.start.value, dur); });
+    el.end.addEventListener('change', () => { const d = toMin(el.end.value) - toMin(el.start.value); if (d > 0) dur = d; });
+
+    const readRepeat = () => {
+      const freq = el.freq.value;
+      if (freq === 'none') return { freq: 'none' };
+      const rr = { freq, until: el.endmode.value === 'until' ? (el.until.value || null) : null };
+      if (freq === 'custom') Object.assign(rr, { interval: Math.max(1, parseInt(el.interval.value, 10) || 1), unit: el.unit.value, weekdays: el.unit.value === 'week' ? weekdays.slice() : [] });
+      return rr;
+    };
+    const sync = () => {
+      const freq = el.freq.value;
+      sheet.querySelector('#rep-custom').hidden = freq !== 'custom';
+      sheet.querySelector('#rep-days').hidden = el.unit.value !== 'week';
+      sheet.querySelector('#rep-end').hidden = freq === 'none';
+      sheet.querySelector('#until-wrap').hidden = el.endmode.value !== 'until';
+      sheet.querySelector('#rep-sum').textContent = freq === 'custom' ? repeatSummary(readRepeat()) : '';
+    };
+    ['freq', 'unit', 'endmode', 'interval'].forEach(n => el[n].addEventListener(n === 'interval' ? 'input' : 'change', sync));
+    sheet.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => {
+      const d = +b.dataset.wd;
+      if (weekdays.includes(d)) { if (weekdays.length > 1) weekdays = weekdays.filter(x => x !== d); }
+      else weekdays.push(d);
+      sheet.querySelectorAll('[data-wd]').forEach(x => x.classList.toggle('on', weekdays.includes(+x.dataset.wd)));
+      sync();
     });
+    sync();
+
+    // Rückfrage bei wiederkehrenden Terminen ("Nur diesen" / "Alle")
+    const ask = (question, options) => {
+      sheet.querySelector('#ev-choice-q').textContent = question;
+      const box = sheet.querySelector('#ev-choice-btns');
+      box.innerHTML = options.map((o, i) => `<button type="button" class="btn ${o.cls || ''}" data-i="${i}">${o.label}</button>`).join('') + '<button type="button" class="btn ghost" data-i="x">Zurück</button>';
+      sheet.querySelector('#ev-choice').hidden = false;
+      sheet.querySelector('#ev-actions').hidden = true;
+      box.onclick = e => {
+        const b = e.target.closest('[data-i]'); if (!b) return;
+        if (b.dataset.i === 'x') { sheet.querySelector('#ev-choice').hidden = true; sheet.querySelector('#ev-actions').hidden = false; return; }
+        options[+b.dataset.i].run();
+      };
+    };
+    const finish = msg => { save(); closeSheet(); toast(msg); };
+
     f.onsubmit = e => {
       e.preventDefault();
-      const title = f.elements.title.value.trim();
+      const title = el.title.value.trim();
       if (!title) return;
-      let st = f.elements.start.value, en = f.elements.end.value;
+      let st = el.start.value, en = el.end.value;
       if (en <= st) en = addMinutes(st, 30);
-      const data = { title, date: f.elements.date.value || date, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: f.elements.notes.value };
-      if (isNew) state.events.push({ id: uid(), ...data });
-      else Object.assign(ev, data);
-      save(); closeSheet();
-      toast(isNew ? 'Termin eingetragen' : 'Termin gespeichert');
+      const newDate = el.date.value || date;
+      const base = { title, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: el.notes.value };
+      const repeat = readRepeat();
+      if (isNew) { state.events.push({ id: uid(), ...base, date: newDate, repeat, exceptions: [] }); return finish('Termin eingetragen'); }
+      if (!recurring) { Object.assign(ev, base, { date: newDate, repeat }); return finish('Termin gespeichert'); }
+      ask('Dieser Termin wiederholt sich. Was möchtest du ändern?', [
+        { label: 'Nur diesen Termin', run: () => {
+          ev.exceptions = [...(ev.exceptions || []), occDate];
+          state.events.push({ id: uid(), ...base, date: newDate, repeat: { freq: 'none' }, exceptions: [] });
+          finish('Dieser Termin wurde geändert');
+        } },
+        { label: 'Alle Termine', cls: 'primary', run: () => {
+          // Datum verschoben? Dann die ganze Serie um dieselbe Anzahl Tage verschieben.
+          const shift = dayNum(newDate) - dayNum(occDate);
+          Object.assign(ev, base, { repeat, date: shift ? addDays(ev.date, shift) : ev.date });
+          if (shift) ev.exceptions = (ev.exceptions || []).map(x => addDays(x, shift));
+          finish('Alle Termine wurden geändert');
+        } },
+      ]);
     };
     sheet.querySelector('#ev-cancel').onclick = closeSheet;
     const del = sheet.querySelector('#ev-del');
     if (del) del.onclick = () => {
-      const idx = state.events.indexOf(ev);
-      state.events.splice(idx, 1); save(); closeSheet();
-      toast('Termin gelöscht', 'Rückgängig', () => { state.events.splice(idx, 0, ev); save(); render(); });
+      const snapshot = JSON.parse(JSON.stringify(state.events));
+      const undo = () => { state.events = snapshot; save(); render(); };
+      const removeAll = () => { state.events = state.events.filter(x => x !== ev); save(); closeSheet(); toast(recurring ? 'Alle Termine gelöscht' : 'Termin gelöscht', 'Rückgängig', undo); };
+      if (!recurring) return removeAll();
+      ask('Dieser Termin wiederholt sich. Was möchtest du löschen?', [
+        { label: 'Nur diesen Termin', cls: 'danger', run: () => {
+          ev.exceptions = [...(ev.exceptions || []), occDate];
+          save(); closeSheet(); toast('Termin gelöscht', 'Rückgängig', undo);
+        } },
+        { label: 'Diesen und alle folgenden', cls: 'danger', run: () => {
+          if (occDate <= ev.date) return removeAll();
+          ev.repeat = Object.assign({}, ev.repeat, { until: addDays(occDate, -1) });
+          save(); closeSheet(); toast('Folgende Termine gelöscht', 'Rückgängig', undo);
+        } },
+        { label: 'Alle Termine', cls: 'danger', run: removeAll },
+      ]);
     };
   });
 }

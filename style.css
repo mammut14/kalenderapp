@@ -509,3 +509,18 @@ body.dragging .board { scroll-snap-type: none; }
 .ev-list.compact .ev-title { font-size: 13px; }
 .log-head .btn { padding: 0 8px; }
 .page-head .total small { margin-right: 4px; }
+
+/* Wiederholen */
+.repeat-custom { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.rep-every { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
+.rep-every input { width: 70px !important; text-align: center; }
+.rep-every select { flex: 1; }
+.rep-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.rep-days button { width: 40px; height: 34px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; }
+.rep-days button.on { background: var(--accent); border-color: var(--accent); color: #18140b; }
+.rep-sum { font-size: 12.5px; }
+.rep-sum:empty { display: none; }
+.choice { padding: 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); }
+.choice p { margin: 0 0 10px; font-size: 14px; }
+.choice-btns { display: grid; gap: 8px; }
+.ev-row .ev-rep { margin-left: auto; color: var(--text-3); font-size: 14px; }
