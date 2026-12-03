@@ -571,3 +571,11 @@ body.dragging .board { scroll-snap-type: none; }
   display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px;
   font-size: 10.5px; line-height: 13px; color: var(--text-2); white-space: pre-line; word-break: break-word;
 }
+
+/* Kalender-/Uhr-Symbol direkt neben Datum bzw. Uhrzeit */
+.time-group .dt-row input[type=date], .time-group .dt-row input[type=time] { width: auto; justify-self: start; max-width: 100%; }
+.time-group input::-webkit-calendar-picker-indicator { margin-left: 6px; padding: 0; }
+.time-group input::-webkit-datetime-edit { padding: 0; }
+.time-group .dt-row input[type=date] { width: calc(10ch + 34px); font-variant-numeric: tabular-nums; }
+.time-group .dt-row input[type=time] { width: calc(5ch + 34px); font-variant-numeric: tabular-nums; }
+.time-group .dt-row { grid-template-columns: auto auto; justify-content: start; column-gap: 18px; }
