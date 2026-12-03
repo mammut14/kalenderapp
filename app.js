@@ -9,7 +9,7 @@ const COLORS = ['#e0604f', '#e8a33d', '#3fa66b', '#3d8fd6', '#7b5fd8', '#d65a9e'
 function freshState() {
   return {
     version: 1,
-    settings: { theme: 'auto' },
+    settings: { theme: 'dark', themeV2: true },
     quests: [],
     tasks: [],
     sessions: [],
@@ -26,6 +26,7 @@ function load() {
     const s = Object.assign(freshState(), JSON.parse(raw));
     s.settings = Object.assign(freshState().settings, s.settings);
     s.ui = Object.assign(freshState().ui, s.ui);
+    if (!s.settings.themeV2) { s.settings.theme = 'dark'; s.settings.themeV2 = true; }
     return s;
   } catch (e) {
     console.error(e);
@@ -97,6 +98,11 @@ function fmtDur(ms) {
   return h + ' Std.' + (r ? ' ' + r + ' Min.' : '');
 }
 function fmtH(ms) { return (ms / 3600000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+function fmtHM(ms) {
+  const m = Math.round(ms / 60000);
+  const h = Math.floor(m / 60), r = m % 60;
+  return h ? h + 'h ' + pad(r) + 'm' : r + 'm';
+}
 function fmtTime(ts) { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -229,6 +235,10 @@ const ICON = {
   fokus: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg>',
   kategorien: '<svg viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0Z"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>',
   rueckblick: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  kalender: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4M7.5 13h3M13.5 13h3M7.5 16.5h3"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  toTop: '<svg viewBox="0 0 24 24"><path d="M6 4.5h12M12 20V8.5M7.5 13 12 8.5l4.5 4.5"/></svg>',
+  toBottom: '<svg viewBox="0 0 24 24"><path d="M6 19.5h12M12 4v11.5M7.5 11l4.5 4.5 4.5-4.5"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5Z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -242,6 +252,7 @@ const ICON = {
 const ROUTES = [
   { id: 'heute', label: 'Heute' },
   { id: 'plan', label: 'Plan' },
+  { id: 'kalender', label: 'Kalender' },
   { id: 'fokus', label: 'Fokus' },
   { id: 'kategorien', label: 'Kategorien' },
   { id: 'rueckblick', label: 'Rückblick' },
@@ -266,6 +277,7 @@ function render() {
   rollOver();
   applyTheme();
   const r = route();
+  document.body.dataset.route = r;
   const nav = ROUTES.map(x => `<a href="#${x.id}" class="${x.id === r ? 'active' : ''}">${ICON[x.id]}<span>${x.label}</span></a>`).join('');
   $('.tabbar').innerHTML = nav;
   $('.tabs-desktop').innerHTML = ROUTES.map(x => `<a href="#${x.id}" class="${x.id === r ? 'active' : ''}">${x.label}</a>`).join('');
@@ -286,6 +298,7 @@ function render() {
   } else {
     window.scrollTo(0, 0);
     scrollLogToNow();
+    if (VIEWS[r + 'Enter']) VIEWS[r + 'Enter']();
   }
   if (activeId) { const el = document.getElementById(activeId); if (el) { el.focus(); if (sel && el.setSelectionRange) el.setSelectionRange(...sel); } }
   rendered = r;
@@ -306,22 +319,25 @@ function tick() {
     const ms = trackedMs(el.dataset.tracked);
     el.textContent = ms || el.dataset.always ? fmtClock(ms) : '';
   });
+  const t = todayKey();
   document.querySelectorAll('[data-sum]').forEach(el => {
-    const [kind] = el.dataset.sum.split(':');
-    const t = todayKey();
-    if (kind === 'today') el.textContent = fmtH(rangeMs(t, addDays(t, 1)));
-    if (kind === 'week') { const w = startOfWeek(t); el.textContent = fmtH(rangeMs(w, addDays(w, 7))); }
+    if (el.dataset.sum === 'today') el.textContent = fmtHM(rangeMs(t, addDays(t, 1)));
+    if (el.dataset.sum === 'week') { const w = startOfWeek(t); el.textContent = fmtHM(rangeMs(w, addDays(w, 7))); }
   });
-  const live = $('.sess.live');
-  if (live && state.running) {
-    const mins = (Date.now() - state.running.start) / 60000;
-    live.style.height = Math.max(14, mins * hourPx() / 60) + 'px';
-  }
-  const now = $('.timeline .now');
-  if (now) { const d = new Date(); now.style.top = ((d.getHours() * 60 + d.getMinutes()) * hourPx() / 60) + 'px'; }
+  const d = new Date();
+  const mins = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+  document.querySelectorAll('.now').forEach(el => {
+    const px = +el.dataset.px || hourPx(), h0 = +el.dataset.h0 || 0;
+    el.style.top = ((mins - h0 * 60) * px / 60) + 'px';
+  });
+  document.querySelectorAll('.sess.live').forEach(el => {
+    if (!state.running) return;
+    const px = +el.dataset.px || hourPx();
+    el.style.height = Math.max(8, (Date.now() - Math.max(state.running.start, +el.dataset.from || 0)) / 36e5 * px) + 'px';
+  });
   if (state.running) {
-    const t = taskById(state.running.taskId);
-    document.title = fmtClock(Date.now() - state.running.start) + ' · ' + (t ? t.title : 'Leitstern');
+    const rt = taskById(state.running.taskId);
+    document.title = fmtClock(trackedMs(state.running.taskId)) + ' · ' + (rt ? rt.title : 'Leitstern');
   } else document.title = 'Leitstern';
 }
 function hourPx() { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour')) || 52; }
@@ -330,18 +346,20 @@ setInterval(tick, 1000);
 // ---------------------------------------------------------------- Bausteine
 function chip(q) { return q ? `<span class="chip"><i class="c" style="background:${q.color}"></i>${esc(q.name)}</span>` : ''; }
 
-function taskItem(t, { reorder = false, showDate = false } = {}) {
+function taskItem(t, { reorder = false } = {}) {
   const q = t.questId && questById(t.questId);
   const running = state.running && state.running.taskId === t.id;
-  const est = t.estimate ? `<span>≈ ${fmtDur(t.estimate * 60000)}</span>` : '';
-  return `<li class="task card ${t.done ? 'done' : ''} ${running ? 'running' : ''}" style="--qc:${q ? q.color : 'var(--line)'}" data-id="${t.id}">
-    <button class="check" data-act="done" aria-label="${t.done ? 'Als offen markieren' : 'Erledigt'}">${ICON.check}</button>
-    <div class="t-body">
-      <div class="t-title" data-act="edit">${esc(t.title)}</div>
-      <div class="t-meta">${chip(q)}${showDate && t.date ? `<span>${relDay(t.date)}</span>` : ''}<span data-tracked="${t.id}"></span>${est}${t.notes ? ICON.note : ''}</div>
+  const est = t.estimate && !trackedMs(t.id) ? `<span class="est">≈ ${fmtHM(t.estimate * 60000)}</span>` : '';
+  return `<li class="task ${t.done ? 'done' : ''} ${running ? 'running' : ''}" style="--qc:${q ? q.color : 'var(--line-2)'}" data-id="${t.id}">
+    <div class="t-title" data-act="edit">${esc(t.title)}</div>
+    <div class="t-row">
+      <button class="check" data-act="done" aria-label="${t.done ? 'Als offen markieren' : 'Erledigt'}">${ICON.check}</button>
+      ${chip(q)}
+      <span class="tracked" data-tracked="${t.id}"></span>${est}
+      ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
+      ${t.notes ? ICON.note : ''}
+      ${reorder && !t.done ? `<div class="reorder"><button data-act="up" aria-label="Nach oben">▲</button><button data-act="down" aria-label="Nach unten">▼</button></div>` : ''}
     </div>
-    ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
-    ${reorder && !t.done ? `<div class="reorder"><button data-act="up" aria-label="Nach oben">▲</button><button data-act="down" aria-label="Nach unten">▼</button></div>` : ''}
   </li>`;
 }
 
@@ -380,11 +398,11 @@ function logbook(k) {
     const st = Math.max(s.start, from), en = Math.min(sessionEnd(s), to);
     const top = (st - from) / 36e5 * hp, height = Math.max(14, (en - st) / 36e5 * hp);
     const c = questColor(t);
-    return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" style="top:${top}px;height:${height}px;${c ? '--qc:' + c : ''}">
-      <b>${esc(t ? t.title : 'Gelöschte Aufgabe')}</b>${fmtTime(st)}–${s.live ? 'jetzt' : fmtTime(en)}</div>`;
+    return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${hp}" data-from="${from}" style="top:${top}px;height:${height}px;${c ? '--qc:' + c : ''}">
+      <b>${esc(t ? t.title : 'Gelöschte Aufgabe')}</b><small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small></div>`;
   }).join('');
   const isToday = k === todayKey();
-  return `<div class="timeline">${hours}${isToday ? '<div class="now"></div>' : ''}${blocks}</div>`;
+  return `<div class="timeline">${hours}${isToday ? `<div class="now" data-px="${hp}"></div>` : ''}${blocks}</div>`;
 }
 
 function bindLogbook(root) {
@@ -414,8 +432,8 @@ VIEWS.heute = () => {
   <div class="day-head">
     <div><h1>${longDate(k)}</h1><p class="sub">${open.length ? open.length + (open.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben') : 'Alles erledigt für heute.'}</p></div>
     <div class="hours">
-      <div class="big"><span data-sum="today"></span><small>Std. heute</small></div>
-      <div class="goal"><span data-sum="week"></span> Std. diese Woche</div>
+      <div class="big"><span data-sum="today"></span><small>heute</small></div>
+      <div class="goal"><span data-sum="week"></span> diese Woche</div>
     </div>
   </div>
   <div class="only-mobile" style="margin-top:16px"><div class="seg" id="mode-seg">
@@ -436,7 +454,7 @@ VIEWS.heute = () => {
     </div>
     <div class="log-col">
       <div class="card log-wrap">
-        <div class="log-head"><strong>Logbuch</strong><button class="btn small ghost" id="add-time">${ICON.plus} Zeit nachtragen</button></div>
+        <div class="log-head"><span class="label">Logbuch</span><button class="btn small ghost" id="add-time">${ICON.plus} Zeit nachtragen</button></div>
         <div class="log-scroll">${logbook(k)}</div>
       </div>
     </div>
@@ -445,11 +463,15 @@ VIEWS.heute = () => {
 
 function addForm(filter) {
   const pos = state.ui.addPos;
-  return `<form class="card add-task" id="add-form" autocomplete="off">
-    <input id="add-input" placeholder="Neue Aufgabe…" enterkeyhint="done" aria-label="Neue Aufgabe">
+  return `<form class="add-task" id="add-form" autocomplete="off">
+    <input id="add-input" placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Neue Aufgabe">
     <select id="add-quest" aria-label="Kategorie">${questOptions(filter || state.ui.addQuest)}</select>
-    <div class="pos" role="group" aria-label="Position"><button type="button" data-pos="top" class="${pos === 'top' ? 'on' : ''}">Oben</button><button type="button" data-pos="bottom" class="${pos === 'bottom' ? 'on' : ''}">Unten</button></div>
+    ${posButtons()}
   </form>`;
+}
+function posButtons() {
+  const pos = state.ui.addPos;
+  return `<div class="pos" role="group" aria-label="Position"><button type="button" data-pos="top" class="${pos === 'top' ? 'on' : ''}" title="Oben einfügen" aria-label="Oben einfügen">${ICON.toTop}</button><button type="button" data-pos="bottom" class="${pos === 'bottom' ? 'on' : ''}" title="Unten einfügen" aria-label="Unten einfügen">${ICON.toBottom}</button></div>`;
 }
 
 function bindAddForm(date) {
@@ -482,96 +504,120 @@ VIEWS.heuteBind = () => {
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
 };
 
+let planScrolled = false;
 VIEWS.plan = () => {
   const t = todayKey();
   const days = [];
-  for (let i = 0; i < 7; i++) days.push(addDays(t, i));
-  const dayCard = k => {
-    const list = tasksOn(k).filter(x => !x.done);
-    const doneN = tasksOn(k).filter(x => x.done).length;
-    const est = list.reduce((a, x) => a + (x.estimate || 0), 0);
-    return `<section class="card plan-day ${k === t ? 'is-today' : ''}" data-day="${k}">
-      <h3>${relDay(k)} <small>${shortDate(k)}${est ? ' · ≈ ' + fmtDur(est * 60000) : ''}${doneN ? ' · ' + doneN + ' erledigt' : ''}</small></h3>
-      <ul class="tasks">${list.map(x => taskItem(x, { reorder: true })).join('')}</ul>
-      <form class="mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}"></form>
+  for (let i = -2; i < 8; i++) days.push(addDays(t, i));
+  const col = k => {
+    const all = tasksOn(k);
+    const open = all.filter(x => !x.done), done = all.filter(x => x.done);
+    const ms = rangeMs(k, addDays(k, 1));
+    const d = parseKey(k);
+    return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
+      <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
+      <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${posButtons()}</form>
+      <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
   };
   const bl = backlog();
+  const m = parseKey(t);
   return `
-  <h1>Plan</h1>
-  <p class="sub">Verteile Aufgaben auf Tage, nicht auf Uhrzeiten. Die Reihenfolge bestimmt, was im Fokus als Nächstes kommt.</p>
-  <h2>Nächste 7 Tage</h2>
-  <div class="plan-days">${days.map(dayCard).join('')}</div>
-  <h2>Später · ${bl.length}</h2>
-  <section class="card plan-day" data-day="">
-    <ul class="tasks">${bl.map(x => taskItem(x, { reorder: true })).join('') || '<li class="muted" style="font-size:14px">Ideen und Aufgaben ohne festen Tag.</li>'}</ul>
-    <form class="mini-add" data-day="" autocomplete="off"><input placeholder="Für später notieren…" enterkeyhint="done" aria-label="Aufgabe für später"></form>
-  </section>`;
+  <div class="page-head">
+    <h1>Woche planen</h1>
+    <span class="spacer"></span>
+    <span class="muted" style="font-size:15px;color:var(--text-2)">${MON[m.getMonth()]} ${m.getFullYear()}</span>
+    <button class="btn small" id="plan-today">Heute</button>
+  </div>
+  <div class="board" id="board">${days.map(col).join('')}
+    <section class="board-col" data-day="">
+      <div class="col-head"><b>Später</b><small>${bl.length || ''}</small></div>
+      <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Für später notieren…" enterkeyhint="done" aria-label="Aufgabe für später">${posButtons()}</form>
+      <ul class="tasks">${bl.map(x => taskItem(x, { reorder: true })).join('')}</ul>
+    </section>
+  </div>`;
 };
+function scrollBoardToToday(smooth) {
+  const board = $('#board'), col = board && board.querySelector('.board-col.today');
+  if (!board || !col) return;
+  const prev = col.previousElementSibling;
+  const target = (prev && matchMedia('(min-width: 900px)').matches ? prev : col).offsetLeft - board.offsetLeft - 16;
+  board.scrollTo({ left: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+}
+VIEWS.planEnter = () => scrollBoardToToday(false);
 VIEWS.planBind = () => {
   bindTaskActions($('#view'));
-  document.querySelectorAll('.mini-add').forEach(f => f.addEventListener('submit', e => {
-    e.preventDefault();
-    const input = f.querySelector('input');
-    const day = f.dataset.day || null;
-    if (addTask(input.value, { date: day, pos: 'bottom' })) {
-      render();
-      document.querySelector(`.mini-add[data-day="${day || ''}"] input`)?.focus();
-    }
-  }));
+  const board = $('#board');
+  if (rendered === 'plan' && boardScroll != null) board.scrollLeft = boardScroll;
+  board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
+  $('#plan-today').onclick = () => scrollBoardToToday(true);
+  document.querySelectorAll('.mini-add').forEach(f => {
+    f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const input = f.querySelector('input');
+      const day = f.dataset.day || null;
+      if (addTask(input.value, { date: day, pos: state.ui.addPos })) {
+        render();
+        document.querySelector(`.mini-add[data-day="${day || ''}"] input`)?.focus();
+      }
+    });
+  });
 };
+let boardScroll = null;
 
 VIEWS.fokus = () => {
   const t = focusTask();
   const queue = focusQueue();
   const doneToday = tasksOn(todayKey()).filter(x => x.done).length;
+  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span></div>`;
   if (!t) {
-    return `<div class="focus"><div class="done-state">${ICON.star}</div>
+    return `<div class="focus">${top('Fokus')}<div class="done-state">${ICON.star}</div>
       <div class="f-title">${doneToday ? 'Alles geschafft.' : 'Nichts geplant.'}</div>
-      <p class="sub">${doneToday ? doneToday + ' Aufgaben heute erledigt. Gönn dir eine Pause.' : 'Plane unter „Heute“ oder „Plan“, was du heute angehen willst.'}</p>
-      <div class="controls"><a class="btn" href="#heute">Zu Heute</a><a class="btn" href="#rueckblick">Rückblick</a></div></div>`;
+      <p class="sub">${doneToday ? doneToday + (doneToday === 1 ? ' Aufgabe' : ' Aufgaben') + ' heute erledigt.' : 'Plane unter „Heute“ oder „Plan“, was du angehen willst.'}</p>
+      <div class="controls"><a class="btn" href="#heute">Zu Heute</a><a class="btn" href="#plan">Zum Plan</a></div></div>`;
   }
   const q = t.questId && questById(t.questId);
   const running = state.running && state.running.taskId === t.id;
   const idx = queue.indexOf(t);
   const next = queue.filter(x => x !== t)[0];
+  const showNotes = state.ui.focusNotes || t.notes;
   return `<div class="focus" data-id="${t.id}">
-    <div class="count">Aufgabe ${idx + 1} von ${queue.length}${doneToday ? ' · ' + doneToday + ' erledigt' : ''}</div>
+    ${top('Fokus · ' + (idx + 1) + ' von ' + queue.length)}
+    ${q ? chip(q) : ''}
     <div class="f-title">${esc(t.title)}</div>
-    ${chip(q)}
-    <div class="timer ${running ? 'on' : ''}" data-tracked="${t.id}" data-always="1">0:00</div>
-    <div class="est">${t.estimate ? 'Geschätzt: ' + fmtDur(t.estimate * 60000) : ''}</div>
+    <div class="timer" data-tracked="${t.id}" data-always="1">0:00</div>
+    <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>
     <div class="controls">
-      <button class="btn ${running ? '' : 'primary'}" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>
-      <button class="btn primary" id="f-done" style="background:var(--ok);border-color:var(--ok)">${ICON.check} Erledigt</button>
-      <button class="btn ghost" id="f-skip">Später</button>
+      <button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>
+      <button class="btn" id="f-done">${ICON.check} Erledigt</button>
     </div>
-    <textarea id="f-notes" placeholder="Notizen zu dieser Aufgabe…">${esc(t.notes)}</textarea>
-    <div class="next">${next ? 'Danach: ' + esc(next.title) : 'Das ist die letzte Aufgabe für heute.'}</div>
+    <div class="meta">
+      ${showNotes ? `<textarea id="f-notes" placeholder="Notizen…">${esc(t.notes)}</textarea>` : '<button id="f-shownotes">Notizen</button>'}
+      <div>${next ? 'Danach: ' + esc(next.title) : 'Das ist die letzte Aufgabe für heute.'}</div>
+      <button id="f-skip">Später erledigen</button>
+    </div>
   </div>`;
 };
 VIEWS.fokusBind = () => {
   const box = $('.focus[data-id]');
   if (!box) return;
   const t = taskById(box.dataset.id);
-  const tracked = box.querySelector('[data-tracked]');
-  // Im Fokus immer eine Uhr anzeigen, auch bei 0
-  const origTick = () => { tracked.textContent = fmtClock(trackedMs(t.id)); };
-  origTick();
   $('#f-timer').onclick = () => { toggleTimer(t.id); render(); };
   $('#f-done').onclick = () => completeInFocus(t);
   $('#f-skip').onclick = () => {
     if (state.running && state.running.taskId === t.id) stopTimer();
     t.order = nextOrder(t.date, 'bottom'); save(); render();
   };
-  $('#f-notes').addEventListener('input', e => { t.notes = e.target.value; save(); });
+  const sn = $('#f-shownotes'); if (sn) sn.onclick = () => { state.ui.focusNotes = true; render(); $('#f-notes')?.focus(); };
+  $('#f-notes')?.addEventListener('input', e => { t.notes = e.target.value; save(); });
 };
 function completeInFocus(t) {
   const wasRunning = state.running && state.running.taskId === t.id;
   setDone(t, true);
   const next = focusQueue()[0];
   if (wasRunning && next) startTimer(next.id); // nahtlos weiterarbeiten
-  toast('Erledigt ✓ ' + (next ? 'Weiter geht’s.' : ''), 'Rückgängig', () => { setDone(t, false); render(); });
+  toast('Erledigt ✓' + (next ? ' Weiter geht’s.' : ''), 'Rückgängig', () => { setDone(t, false); render(); });
   render();
 }
 
@@ -587,7 +633,7 @@ VIEWS.kategorien = () => {
     const done = state.tasks.filter(t => t.questId === q.id && t.done).length;
     return `<article class="card quest" style="--qc:${q.color}" data-q="${q.id}">
       <div class="row"><h3 style="flex:1;min-width:0">${esc(q.name)}</h3><button class="btn small ghost" data-edit="${q.id}">Bearbeiten</button></div>
-      <div class="stat"><div><b>${fmtH(week)}</b>Std. diese Woche</div><div><b>${fmtH(total)}</b>Std. gesamt</div><div><b>${open}</b>offen</div><div><b>${done}</b>erledigt</div></div>
+      <div class="stat"><div><b>${fmtHM(week)}</b>diese Woche</div><div><b>${fmtHM(total)}</b>gesamt</div><div><b>${open}</b>offen</div><div><b>${done}</b>erledigt</div></div>
     </article>`;
   };
   return `
@@ -604,95 +650,184 @@ VIEWS.kategorienBind = () => {
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openQuestSheet(questById(b.dataset.edit)));
 };
 
+// ---------------------------------------------------------------- Kalender (Wochenansicht)
+let calWeek = null; // Montag der angezeigten Woche
+const CAL_H0 = 6, CAL_H1 = 24, CAL_PX = 46;
+function weekRangeLabel(w) {
+  const a = parseKey(w), b = parseKey(addDays(w, 6));
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()}.–${b.getDate()}. ${MON[a.getMonth()].slice(0, 3)}`
+    : `${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)} – ${b.getDate()}. ${MON[b.getMonth()].slice(0, 3)}`;
+}
+function weekNav(w, isThis) {
+  return `<div class="range">
+    <button class="btn small ghost icon" data-wk="-1" aria-label="Vorige Woche">${ICON.left}</button>
+    <span>${weekRangeLabel(w)}</span>
+    <button class="btn small ghost icon" data-wk="1" aria-label="Nächste Woche">${ICON.right}</button>
+  </div>
+  <button class="btn small ${isThis ? 'ghost' : ''}" data-wk="0">${ICON.kalender} Diese Woche</button>`;
+}
+VIEWS.kalender = () => {
+  const t = todayKey();
+  const w = calWeek || startOfWeek(t);
+  const days = [...Array(7)].map((_, i) => addDays(w, i));
+  const total = rangeMs(w, addDays(w, 7));
+  const H = CAL_H1 - CAL_H0, px = CAL_PX;
+  let times = '', lines = '';
+  for (let h = CAL_H0; h <= CAL_H1; h++) {
+    if (h > CAL_H0 && h < CAL_H1) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h)}:00</span>`;
+    lines += `<div class="cal-line" style="top:${(h - CAL_H0) * px}px"></div>`;
+  }
+  const heads = days.map(k => {
+    const d = parseKey(k);
+    return `<div class="cal-head ${k === t ? 'today' : ''}"><div class="d">${WD[d.getDay()]}<span>${d.getDate()}</span></div><div class="h">${fmtHM(rangeMs(k, addDays(k, 1)))}</div></div>`;
+  }).join('');
+  const cols = days.map(k => {
+    const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
+    const blocks = allSessions().filter(s => overlap(s, from, to) > 0).map(s => {
+      const task = taskById(s.taskId);
+      const st = Math.max(s.start, from), en = Math.min(sessionEnd(s), to);
+      const h = Math.max(10, (en - st) / 36e5 * px);
+      const c = questColor(task);
+      const title = esc(task ? task.title : 'Gelöschte Aufgabe');
+      return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${from}" title="${title}" style="top:${(st - from) / 36e5 * px}px;height:${h}px;${c ? '--qc:' + c : ''}">
+        ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 34 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small>` : ''}</div>`;
+    }).join('');
+    return `<div class="cal-col ${k === t ? 'today' : ''}" style="height:${H * px}px">${lines}${blocks}</div>`;
+  }).join('');
+  return `
+  <div class="page-head">
+    <h1>Kalender</h1>
+    ${weekNav(w, !calWeek || calWeek === startOfWeek(t))}
+    <span class="spacer"></span>
+    <div class="total"><span class="big">${fmtHM(total)}</span><small>diese Woche</small></div>
+  </div>
+  <div class="card cal" id="cal">
+    <div class="cal-grid">
+      <div class="cal-head corner"></div>${heads}
+      <div class="cal-times" style="height:${H * px}px">${times}</div>${cols}
+      <div style="position:absolute;left:0;right:0;top:0;pointer-events:none;z-index:3" id="cal-now-wrap"></div>
+    </div>
+  </div>`;
+};
+VIEWS.kalenderBind = () => {
+  const t = todayKey();
+  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
+    const w = calWeek || startOfWeek(t);
+    const dir = +b.dataset.wk;
+    calWeek = dir === 0 ? null : addDays(w, dir * 7);
+    render(); scrollCal();
+  });
+  bindLogbook($('#cal'));
+  // Jetzt-Linie über alle Spalten, unter der Kopfzeile
+  const w = calWeek || startOfWeek(t);
+  if (t >= w && t < addDays(w, 7)) {
+    const head = $('.cal-head');
+    const wrap = $('#cal-now-wrap');
+    wrap.style.top = head.offsetHeight + 'px';
+    wrap.innerHTML = `<div class="now" data-px="${CAL_PX}" data-h0="${CAL_H0}" style="left:48px"></div>`;
+  }
+};
+function scrollCal() {
+  const cal = $('#cal');
+  if (!cal) return;
+  const h = new Date().getHours();
+  cal.scrollTop = Math.max(0, (Math.min(h, 20) - CAL_H0 - 2) * CAL_PX);
+  const col = cal.querySelector('.cal-col.today');
+  if (col && cal.scrollWidth > cal.clientWidth) cal.scrollLeft = Math.max(0, col.offsetLeft - 48 - 20);
+}
+VIEWS.kalenderEnter = scrollCal;
+
+// ---------------------------------------------------------------- Rückblick
 let reviewWeek = null; // Montag der angezeigten Woche
 VIEWS.rueckblick = () => {
-  const w = reviewWeek || startOfWeek(todayKey());
+  const t = todayKey();
+  const w = reviewWeek || startOfWeek(t);
   const wEnd = addDays(w, 7);
   const iw = isoWeek(w);
+  const isThis = w === startOfWeek(t);
   const allMs = rangeMs(w, wEnd);
-  const activeDays = [...Array(7)].map((_, i) => addDays(w, i)).filter(k => rangeMs(k, addDays(k, 1)) > 0).length;
-  const doneTasks = state.tasks.filter(t => t.done && t.doneAt && t.doneAt >= parseKey(w).getTime() && t.doneAt < parseKey(wEnd).getTime())
-    .sort((a, b) => a.doneAt - b.doneAt);
   const days = [...Array(7)].map((_, i) => addDays(w, i));
-  // Balken pro Tag, gestapelt nach Kategorie
-  const perDay = days.map(k => {
-    const parts = activeQuests().concat(state.quests.filter(q => q.archived)).map(q => ({ q, ms: rangeMs(k, addDays(k, 1), t => t && t.questId === q.id) })).filter(p => p.ms > 0);
-    const other = rangeMs(k, addDays(k, 1), t => !isCatTask(t));
-    return { k, parts, other, total: parts.reduce((a, p) => a + p.ms, 0) + other };
-  });
-  const maxDay = Math.max(36e5 * 2, ...perDay.map(d => d.total));
-  const chart = perDay.map(d => `<div class="col" title="${relDay(d.k)}: ${fmtDur(d.total)}"><div class="stack" style="height:${d.total / maxDay * 100}%">
-      ${d.parts.map(p => `<i style="height:${p.ms / d.total * 100}%;background:${p.q.color}"></i>`).join('')}
-      ${d.other ? `<i style="height:${d.other / d.total * 100}%;background:var(--text-3);opacity:.35"></i>` : ''}
-    </div></div>`).join('');
-  const labels = perDay.map(d => `<div>${WD[parseKey(d.k).getDay()]}<br>${fmtH(d.total)}</div>`).join('');
-  const qRows = state.quests.map(q => ({ q, ms: rangeMs(w, wEnd, t => t && t.questId === q.id) })).filter(x => x.ms > 0 || !x.q.archived);
-  const maxQ = Math.max(1, ...qRows.map(x => x.ms));
+  const perDay = days.map(k => ({ k, ms: rangeMs(k, addDays(k, 1)) }));
+  const activeDays = perDay.filter(d => d.ms > 0).length;
+  const doneTasks = state.tasks.filter(x => x.done && x.doneAt && x.doneAt >= parseKey(w).getTime() && x.doneAt < parseKey(wEnd).getTime())
+    .sort((a, b) => a.doneAt - b.doneAt);
+  const maxDay = Math.max(36e5, ...perDay.map(d => d.ms));
+  const chart = perDay.map(d => `<div class="col ${d.k === t ? 'today' : ''}">
+      <div class="val">${fmtHM(d.ms)}</div>
+      <div class="track"><div class="barv" style="height:${d.ms / maxDay * 100}%"></div></div>
+      <div class="day">${WD[parseKey(d.k).getDay()]}</div></div>`).join('');
+  const qRows = state.quests.map(q => ({ q, ms: rangeMs(w, wEnd, x => x && x.questId === q.id) })).filter(x => x.ms > 0 || !x.q.archived);
+  const otherMs = rangeMs(w, wEnd, x => !isCatTask(x));
+  const maxQ = Math.max(1, ...qRows.map(x => x.ms), otherMs);
   const topCat = qRows.filter(x => x.ms > 0).sort((a, b) => b.ms - a.ms)[0];
-  const rev = state.reviews[iw.key] || {};
-  const thisWeek = w === startOfWeek(todayKey());
+  const qbar = (name, color, ms) => `<div class="qbar"><div class="n"><i class="c" style="background:${color}"></i>${esc(name)}</div><div class="bar"><i style="width:${ms / maxQ * 100}%;background:${color}"></i></div><div class="h">${fmtHM(ms)}</div></div>`;
 
-  // Wochen-Kalender (Logbuch der ganzen Woche), 6–24 Uhr
-  const H0 = 6, H1 = 24, px = 26;
-  let hoursCol = '<div class="wc-hours">';
-  let lines = '';
-  for (let h = H0; h <= H1; h++) { hoursCol += `<span style="top:${(h - H0) * px}px">${h}</span>`; lines += `<div class="wc-line" style="top:${(h - H0) * px}px"></div>`; }
-  hoursCol += '</div>';
-  const cols = days.map(k => {
-    const from = parseKey(k).getTime() + H0 * 36e5, to = parseKey(k).getTime() + H1 * 36e5;
-    const blocks = allSessions().filter(s => overlap(s, from, to) > 0).map(s => {
-      const t = taskById(s.taskId);
-      const st = Math.max(s.start, from), en = Math.min(sessionEnd(s), to);
-      const c = questColor(t);
-      return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" title="${esc(t ? t.title : '')}" style="top:${(st - from) / 36e5 * px}px;height:${Math.max(6, (en - st) / 36e5 * px)}px;${c ? '--qc:' + c : ''}">${(en - st) > 30 * 60000 ? esc(t ? t.title : '') : ''}</div>`;
-    }).join('');
-    return `<div class="wc-col">${lines}${blocks}</div>`;
+  // Letzte Wochen (8 Wochen bis zur angezeigten)
+  const weeks = [...Array(8)].map((_, i) => addDays(w, (i - 7) * 7)).map(ws => ({ ws, ms: rangeMs(ws, addDays(ws, 7)) }));
+  const avgOf = i => { const sl = weeks.slice(Math.max(0, i - 3), i + 1); return sl.reduce((a, x) => a + x.ms, 0) / sl.length; };
+  const avg4 = avgOf(7);
+  const W = 700, Hc = 170, padB = 22, maxW = Math.max(36e5, ...weeks.map(x => x.ms), ...weeks.map((_, i) => avgOf(i))) * 1.08;
+  const bw = W / weeks.length;
+  const y = ms => Hc - padB - ms / maxW * (Hc - padB - 8);
+  const bars = weeks.map((x, i) => {
+    const h = Hc - padB - y(x.ms);
+    const cur = i === weeks.length - 1;
+    return `<rect x="${i * bw + bw * 0.3}" y="${y(x.ms)}" width="${bw * 0.4}" height="${Math.max(0, h)}" rx="3" fill="${cur ? 'var(--accent)' : 'var(--teal)'}" opacity="${cur ? 1 : .85}"><title>KW ${isoWeek(x.ws).week}: ${fmtHM(x.ms)}</title></rect>
+      <text x="${i * bw + bw / 2}" y="${Hc - 4}" text-anchor="middle">KW ${isoWeek(x.ws).week}</text>`;
   }).join('');
-  const heads = days.map(k => `<div class="wc-head ${k === todayKey() ? 'today' : ''}">${WD[parseKey(k).getDay()]} ${shortDate(k)}</div>`).join('');
+  const pts = weeks.map((_, i) => [i * bw + bw / 2, y(avgOf(i))]);
+  const line = `<polyline points="${pts.slice(0, -1).map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--text)" stroke-width="1.5"/>
+    <line x1="${pts[6][0]}" y1="${pts[6][1]}" x2="${pts[7][0]}" y2="${pts[7][1]}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="3 4"/>
+    ${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--bg)" stroke="var(--text)" stroke-width="1.5"/>`).join('')}`;
+  const rev = state.reviews[iw.key] || {};
 
   return `
-  <div class="row" style="flex-wrap:wrap">
-    <div><h1>Rückblick</h1><p class="sub">KW ${iw.week} · ${shortDate(w)} – ${shortDate(addDays(w, 6))}${thisWeek ? ' · diese Woche' : ''}</p></div>
+  <div class="page-head">
+    <div><h1>Wochenrückblick</h1><p class="sub">KW ${iw.week} · Wohin ist deine Zeit diese Woche geflossen?</p></div>
     <span class="spacer"></span>
-    <div class="week-nav">
-      <button class="btn small" id="wk-prev" aria-label="Vorige Woche">${ICON.left}</button>
-      ${thisWeek ? '' : '<button class="btn small" id="wk-now">Heute</button>'}
-      <button class="btn small" id="wk-next" aria-label="Nächste Woche">${ICON.right}</button>
-    </div>
+    ${weekNav(w, isThis)}
   </div>
   <div class="kpis">
-    <div class="card kpi"><div class="v">${fmtH(allMs)}</div><div class="l">Stunden gesamt</div></div>
-    <div class="card kpi"><div class="v">${fmtH(activeDays ? allMs / activeDays : 0)}</div><div class="l">Ø Std. pro Arbeitstag</div></div>
-    <div class="card kpi"><div class="v">${topCat ? esc(topCat.q.name) : '–'}</div><div class="l">Meiste Zeit</div></div>
-    <div class="card kpi"><div class="v">${doneTasks.length}</div><div class="l">Erledigte Aufgaben</div></div>
+    <div class="card kpi"><div class="label">Erfasste Zeit</div><div class="v gold">${fmtHM(allMs)}</div><div class="note">${doneTasks.length} ${doneTasks.length === 1 ? 'Aufgabe' : 'Aufgaben'} erledigt</div></div>
+    <div class="card kpi"><div class="label">Tagesschnitt</div><div class="v">${fmtHM(activeDays ? allMs / activeDays : 0)}</div><div class="note">an ${activeDays} ${activeDays === 1 ? 'Tag' : 'Tagen'}</div></div>
+    <div class="card kpi"><div class="label">Meiste Zeit</div><div class="v">${topCat ? esc(topCat.q.name) : '–'}</div><div class="note">${topCat && allMs ? Math.round(topCat.ms / allMs * 100) + ' % der Zeit' : '&nbsp;'}</div></div>
   </div>
-  <h2>Stunden pro Tag</h2>
-  <div class="card"><div class="days-chart">${chart}</div><div class="days-labels">${labels}</div></div>
-  <h2>Stunden pro Kategorie</h2>
-  <div class="card qbars">${qRows.map(x => `<div class="qbar"><div class="row"><span class="chip"><i class="c" style="background:${x.q.color}"></i>${esc(x.q.name)}</span><span class="spacer"></span><strong>${fmtH(x.ms)} Std.</strong></div><div class="bar"><i style="width:${x.ms / maxQ * 100}%;background:${x.q.color}"></i></div></div>`).join('') || '<div class="muted">Noch keine Kategorien angelegt.</div>'}</div>
-  <h2>Wochen-Logbuch</h2>
-  <div class="card week-cal" id="week-cal"><div class="week-cal-inner"><div class="wc-head"></div>${heads}${hoursCol}${cols}</div></div>
+  <div class="panels">
+    <div class="card panel"><div class="label">Stunden pro Tag</div><div class="days-chart">${chart}</div></div>
+    <div class="card panel"><div class="label">Stunden pro Kategorie</div><div class="qbars">
+      ${qRows.map(x => qbar(x.q.name, x.q.color, x.ms)).join('')}
+      ${otherMs ? qbar('Ohne Kategorie', 'var(--text-3)', otherMs) : ''}
+      ${!qRows.length && !otherMs ? '<div class="muted">Noch keine Zeit erfasst.</div>' : ''}
+    </div></div>
+  </div>
+  <div class="card panel" style="margin-top:16px">
+    <div class="weeks-head"><div class="label">Stunden · letzte Wochen</div>
+      <div class="weeks-avg"><div class="l">Schnitt 4 Wochen</div><div class="v">${fmtHM(avg4)}<small> /Woche</small></div></div></div>
+    <div class="weeks-chart"><svg viewBox="0 0 ${W} ${Hc}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${Hc - padB}" y2="${Hc - padB}" stroke="var(--line)"/>${bars}${line}</svg></div>
+  </div>
   <h2>Reflexion</h2>
   <div class="card reflect">
     <div class="field"><label for="r-good">Was lief gut?</label><textarea id="r-good" data-r="good" placeholder="…">${esc(rev.good)}</textarea></div>
     <div class="field"><label for="r-bad">Was lief nicht so gut, und warum?</label><textarea id="r-bad" data-r="bad" placeholder="…">${esc(rev.bad)}</textarea></div>
     <div class="field"><label for="r-change">Was ändere ich nächste Woche?</label><textarea id="r-change" data-r="change" placeholder="…">${esc(rev.change)}</textarea></div>
-    <div class="field"><label for="r-goal">Was nehme ich mir für nächste Woche vor?</label><textarea id="r-goal" data-r="next" placeholder="z. B. 10 Stunden Studium, 3 Mal Sport" style="min-height:40px">${esc(rev.next)}</textarea></div>
+    <div class="field"><label for="r-goal">Was nehme ich mir für nächste Woche vor?</label><textarea id="r-goal" data-r="next" placeholder="z. B. 10 Stunden Studium, 3 Mal Sport">${esc(rev.next)}</textarea></div>
   </div>
-  <h2>Done-Liste · ${doneTasks.length}</h2>
-  <div class="card"><ul class="done-list">${doneTasks.map(t => { const q = questById(t.questId); return `<li><span class="ok">✓</span><span style="flex:1">${esc(t.title)}</span>${q ? `<i class="c" style="width:8px;height:8px;border-radius:50%;background:${q.color}"></i>` : ''}<span class="muted">${WD[new Date(t.doneAt).getDay()]}</span></li>`; }).join('') || '<li class="muted">Noch nichts erledigt in dieser Woche.</li>'}</ul></div>`;
+  <h2>Erledigt diese Woche · ${doneTasks.length}</h2>
+  <div class="card"><ul class="done-list">${doneTasks.map(x => { const q = questById(x.questId); return `<li><span class="ok">✓</span><span style="flex:1">${esc(x.title)}</span>${q ? `<i class="c" style="background:${q.color}"></i>` : ''}<span class="muted">${WD[new Date(x.doneAt).getDay()]}</span></li>`; }).join('') || '<li class="muted">Noch nichts erledigt in dieser Woche.</li>'}</ul></div>`;
 };
 VIEWS.rueckblickBind = () => {
   const w = reviewWeek || startOfWeek(todayKey());
-  $('#wk-prev').onclick = () => { reviewWeek = addDays(w, -7); render(); };
-  $('#wk-next').onclick = () => { reviewWeek = addDays(w, 7); render(); };
-  const now = $('#wk-now'); if (now) now.onclick = () => { reviewWeek = null; render(); };
+  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
+    const dir = +b.dataset.wk;
+    reviewWeek = dir === 0 ? null : addDays(w, dir * 7);
+    render();
+  });
   const key = isoWeek(w).key;
   document.querySelectorAll('[data-r]').forEach(el => el.addEventListener('input', () => {
     state.reviews[key] = Object.assign(state.reviews[key] || {}, { [el.dataset.r]: el.value });
     save();
   }));
-  bindLogbook($('#week-cal'));
 };
 
 // ---------------------------------------------------------------- Sheets (Dialoge)
@@ -878,9 +1013,9 @@ function openSettings() {
     <h3>Einstellungen</h3>
     <form class="form" id="set-form">
       <label>Erscheinungsbild<select name="theme">
-        <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
-        <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
         <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Dunkel</option>
+        <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
+        <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
       </select></label>
       <div>
         <div style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Datensicherung</div>

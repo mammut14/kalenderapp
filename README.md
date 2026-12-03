@@ -9,14 +9,15 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 
 - **Heute** – Aufgabenliste mit Filter nach Kategorie, Done-Liste. Daneben das **Logbuch**: keine
   Zeitblöcke, sondern die tatsächlich gearbeitete Zeit. Stunden heute und diese Woche.
-- **Plan** – die nächsten 7 Tage plus „Später“. Reihenfolge per ▲▼, Tag im Bearbeiten-Dialog ändern.
-  Unerledigtes von gestern wandert automatisch auf heute.
-- **Fokus** – nur die aktuelle Aufgabe, Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt
+- **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Reihenfolge per ▲▼,
+  Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
+- **Kalender** – Wochenansicht der tatsächlich gearbeiteten Zeit als farbige Blöcke je Kategorie.
+- **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt
   automatisch (läuft der Timer, läuft er für die nächste Aufgabe weiter).
 - **Kategorien** – farbige Kategorien anlegen, bearbeiten, archivieren; Stunden pro Woche/gesamt.
-- **Rückblick** – Stunden gesamt, Ø pro Arbeitstag, Stunden pro Tag und Kategorie, Wochen-Logbuch,
+- **Rückblick** – erfasste Zeit, Tagesschnitt, Stunden pro Tag und Kategorie, Verlauf der letzten Wochen,
   Reflexionsfragen und Done-Liste der Woche.
-- Hell/Dunkel, offline nutzbar, Export/Import als JSON-Backup.
+- Dunkles Design mit Goldakzent (Hell optional), offline nutzbar, Export/Import als JSON-Backup.
 - Tastatur am Computer: `N` neue Aufgabe, `F` Fokus, `Strg/⌘ + Enter` im Fokus erledigen.
 
 ## Daten
