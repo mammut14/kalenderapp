@@ -542,9 +542,9 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const withSess = sess.some(s => hit(st, en, s.start, sessionEnd(s)));
     const region = withSess ? SPLIT : 100;
     const w = region / nL;
-    const h = Math.max(compact ? 12 : 18, (en - st) / 36e5 * px);
+    const h = Math.max(16, (en - st) / 36e5 * px);
     html += `<div class="ev" data-ev="${x.e.id}" data-date="${x.e.date}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
-      ${h >= 14 ? `<b>${esc(x.e.title)}</b>` : ''}${h >= (compact ? 32 : 30) ? `<small>${evSpan(x.e) ? `${shortDate(x.e.date)} ${x.e.start} – ${shortDate(x.e.endDate)} ${x.e.end}` : `${x.e.start} – ${x.e.end}`}</small>` : ''}</div>`;
+      ${evInner(x.e, h)}</div>`;
   }
   for (const s of sess) {
     const task = taskById(s.taskId);
@@ -558,6 +558,19 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
       ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 32 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small>` : ''}</div>`;
   }
   return html;
+}
+// Inhalt eines Termin-Blocks je nach Höhe: nur Titel / Titel + Notiz / Titel + Zeit + Notiz
+function evInner(e, h) {
+  if (h < 14) return '';
+  const title = `<b>${esc(e.title)}</b>`;
+  const time = `<small>${evSpan(e) ? `${shortDate(e.date)} ${e.start} – ${shortDate(e.endDate)} ${e.end}` : `${e.start} – ${e.end}`}</small>`;
+  const notes = (e.notes || '').trim();
+  const LINE = 13; // Zeilenhöhe der Notiz in px
+  if (!notes) return title + (h >= 30 ? time : '');
+  if (h < 28) return title;                       // zu eng: nur der Titel
+  if (h < 44) return title + `<span class="ev-notes" style="-webkit-line-clamp:1">${esc(notes)}</span>`;
+  const lines = Math.max(1, Math.floor((h - 36) / LINE));
+  return title + time + `<span class="ev-notes" style="-webkit-line-clamp:${lines}">${esc(notes)}</span>`;
 }
 // Uhrzeit aus Klickposition (auf 15 Minuten gerundet)
 function timeFromY(el, clientY, px, h0 = 0) {

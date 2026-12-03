@@ -564,3 +564,10 @@ body.dragging .board { scroll-snap-type: none; }
 .time-group .dt-row input:focus, .time-group select:focus, .time-group .rep-every input:focus { border-color: var(--line-2) !important; }
 .time-group .repeat-custom { background: transparent; border-color: var(--line-2); }
 .time-group input::-webkit-calendar-picker-indicator { opacity: .55; }
+
+/* Notizen im Termin-Block */
+.ev small { display: block; }
+.ev-notes {
+  display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px;
+  font-size: 10.5px; line-height: 13px; color: var(--text-2); white-space: pre-line; word-break: break-word;
+}
