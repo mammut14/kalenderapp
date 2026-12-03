@@ -973,7 +973,11 @@ function openQuestSheet(q) {
     <h3>${isNew ? 'Neue Kategorie' : 'Kategorie bearbeiten'}</h3>
     <form class="form" id="q-form" autocomplete="off">
       <label>Name<input type="text" name="name" value="${esc(q?.name)}" placeholder="z. B. Studium" required autofocus></label>
-      <label>Farbe<div class="swatches">${COLORS.map(c => `<button type="button" data-c="${c}" class="${c === color ? 'on' : ''}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join('')}</div></label>
+      <div class="field-like"><span>Farbe</span><div class="swatches">${COLORS.map(c => `<button type="button" data-c="${c}" class="${c === color ? 'on' : ''}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join('')}
+        <label class="custom-color ${COLORS.includes(color) ? '' : 'on'}" title="Eigene Farbe mischen" ${COLORS.includes(color) ? '' : `style="background:${color}"`}>
+          <input type="color" id="q-custom" value="${/^#[0-9a-f]{6}$/i.test(color) ? color : '#888888'}" aria-label="Eigene Farbe mischen">
+        </label>
+      </div><div class="muted" style="font-size:12px;margin-top:6px">Der bunte Kreis öffnet einen Farbwähler für eine eigene Farbe.</div></div>
       <div class="actions">
         ${isNew ? '' : `<button type="button" class="btn ghost" id="q-arch">${q.archived ? 'Wiederherstellen' : 'Archivieren'}</button><button type="button" class="btn ghost danger" id="q-del">Löschen</button>`}
         <span class="spacer"></span>
@@ -984,7 +988,16 @@ function openQuestSheet(q) {
     let c = color;
     sheet.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
       c = b.dataset.c; sheet.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b));
+      const cc = sheet.querySelector('.custom-color'); cc.classList.remove('on'); cc.style.background = '';
     });
+    const custom = sheet.querySelector('#q-custom');
+    const pickCustom = () => {
+      c = custom.value;
+      sheet.querySelectorAll('[data-c]').forEach(x => x.classList.remove('on'));
+      const cc = sheet.querySelector('.custom-color'); cc.classList.add('on'); cc.style.background = c;
+    };
+    custom.addEventListener('input', pickCustom);
+    custom.addEventListener('change', pickCustom);
     const f = sheet.querySelector('#q-form');
     f.onsubmit = e => {
       e.preventDefault();
