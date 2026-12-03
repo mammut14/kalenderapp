@@ -2,19 +2,19 @@
 
 Ein ruhiger Tagesplaner als Webapp (PWA) fürs iPhone – frei nachempfunden dem Workflow aus dem Video
 „Der beste Task Manager aller Zeiten“: Aufgaben nach **Tagen** statt nach Uhrzeiten planen, immer nur
-**eine Aufgabe im Fokus**, Zeit **messen**, eine **Done-Liste**, wöchentliche **Reflexion**,
-**Input-Ziele** (Ziel-Stunden) und **vertikale Kohärenz** von der Vision bis zur einzelnen Aufgabe.
+**eine Aufgabe im Fokus**, Zeit **messen**, eine **Done-Liste** und wöchentliche **Reflexion**.
+Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 
 ## Funktionen
 
-- **Heute** – Ziel-Arbeit oben, „Sonstiges“ eingeklappt, Done-Liste. Daneben das **Logbuch**: keine
-  Zeitblöcke, sondern die tatsächlich gearbeitete Zeit. Ziel-Stunden heute und Wochenfortschritt.
+- **Heute** – Aufgabenliste mit Filter nach Kategorie, Done-Liste. Daneben das **Logbuch**: keine
+  Zeitblöcke, sondern die tatsächlich gearbeitete Zeit. Stunden heute und diese Woche.
 - **Plan** – die nächsten 7 Tage plus „Später“. Reihenfolge per ▲▼, Tag im Bearbeiten-Dialog ändern.
   Unerledigtes von gestern wandert automatisch auf heute.
 - **Fokus** – nur die aktuelle Aufgabe, Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt
   automatisch (läuft der Timer, läuft er für die nächste Aufgabe weiter).
-- **Ziele** – Vision, Jahresziel und wenige farbige Ziele („Quests“) mit Stunden pro Woche/gesamt.
-- **Rückblick** – Ziel-Stunden vs. Wochenziel, Stunden pro Tag und Ziel, Wochen-Logbuch,
+- **Kategorien** – farbige Kategorien anlegen, bearbeiten, archivieren; Stunden pro Woche/gesamt.
+- **Rückblick** – Stunden gesamt, Ø pro Arbeitstag, Stunden pro Tag und Kategorie, Wochen-Logbuch,
   Reflexionsfragen und Done-Liste der Woche.
 - Hell/Dunkel, offline nutzbar, Export/Import als JSON-Backup.
 - Tastatur am Computer: `N` neue Aufgabe, `F` Fokus, `Strg/⌘ + Enter` im Fokus erledigen.

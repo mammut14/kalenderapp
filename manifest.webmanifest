@@ -1,7 +1,7 @@
 {
   "name": "Leitstern",
   "short_name": "Leitstern",
-  "description": "Tagesplaner mit Fokus-Timer, Ziel-Stunden und Wochenrückblick.",
+  "description": "Tagesplaner mit Fokus-Timer, Kategorien und Wochenrückblick.",
   "lang": "de",
   "start_url": "./#heute",
   "scope": "./",

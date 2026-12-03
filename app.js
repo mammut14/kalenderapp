@@ -1,4 +1,4 @@
-/* Leitstern – Tagesplaner mit Fokus-Timer, Ziel-Stunden und Wochenrückblick.
+/* Leitstern – Tagesplaner mit Fokus-Timer, Kategorien und Wochenrückblick.
    Alle Daten bleiben lokal im Browser (localStorage). */
 'use strict';
 
@@ -9,7 +9,7 @@ const COLORS = ['#e0604f', '#e8a33d', '#3fa66b', '#3d8fd6', '#7b5fd8', '#d65a9e'
 function freshState() {
   return {
     version: 1,
-    settings: { weeklyGoal: 15, theme: 'auto', vision: '', yearGoal: '' },
+    settings: { theme: 'auto' },
     quests: [],
     tasks: [],
     sessions: [],
@@ -35,14 +35,16 @@ function load() {
 
 function seed(s) {
   // Kleines Beispiel, damit die App beim ersten Öffnen nicht leer ist.
-  const q1 = { id: uid(), name: 'Halbmarathon laufen', color: COLORS[2], why: 'Gesund und fit ins neue Jahr.', archived: false };
-  const q2 = { id: uid(), name: 'Projekt fertigstellen', color: COLORS[3], why: 'Ein Ergebnis, auf das ich stolz bin.', archived: false };
-  s.quests.push(q1, q2);
+  // Hinweis: Kategorien heißen intern aus historischen Gründen „quests“ / „questId“.
+  const q1 = { id: uid(), name: 'Studium', color: COLORS[3], archived: false };
+  const q2 = { id: uid(), name: 'Sport', color: COLORS[2], archived: false };
+  const q3 = { id: uid(), name: 'Haushalt', color: COLORS[1], archived: false };
+  s.quests.push(q1, q2, q3);
   const t = todayKey();
   s.tasks.push(
-    { id: uid(), title: 'Erste Aufgabe für mein Projekt', questId: q2.id, date: t, order: 1, done: false, doneAt: null, notes: 'Tippe auf eine Aufgabe, um sie zu bearbeiten.', estimate: 60 },
-    { id: uid(), title: '5 km locker laufen', questId: q1.id, date: t, order: 2, done: false, doneAt: null, notes: '', estimate: 35 },
-    { id: uid(), title: 'Wäsche waschen', questId: null, date: t, order: 3, done: false, doneAt: null, notes: '', estimate: 0 },
+    { id: uid(), title: 'Vorlesung nacharbeiten', questId: q1.id, date: t, order: 1, done: false, doneAt: null, notes: 'Tippe auf eine Aufgabe, um sie zu bearbeiten.', estimate: 60 },
+    { id: uid(), title: '5 km locker laufen', questId: q2.id, date: t, order: 2, done: false, doneAt: null, notes: '', estimate: 35 },
+    { id: uid(), title: 'Wäsche waschen', questId: q3.id, date: t, order: 3, done: false, doneAt: null, notes: '', estimate: 0 },
   );
   return s;
 }
@@ -126,7 +128,7 @@ function rangeMs(fromKey, toKeyExcl, filter = () => true) {
     return filter(t, s) ? a + overlap(s, from, to) : a;
   }, 0);
 }
-const isQuestTask = t => !!(t && t.questId && questById(t.questId));
+const isCatTask = t => !!(t && t.questId && questById(t.questId));
 
 // Unerledigte Aufgaben vergangener Tage wandern automatisch auf heute.
 function rollOver() {
@@ -211,10 +213,9 @@ function moveInList(task, dir) {
   save();
 }
 
-// Fokus-Warteschlange: erst Ziel-Aufgaben, dann „Sonstiges“ – jeweils in Plan-Reihenfolge.
+// Fokus-Warteschlange: offene Aufgaben von heute in Plan-Reihenfolge.
 function focusQueue() {
-  const open = tasksOn(todayKey()).filter(t => !t.done);
-  return [...open.filter(isQuestTask), ...open.filter(t => !isQuestTask(t))];
+  return tasksOn(todayKey()).filter(t => !t.done);
 }
 function focusTask() {
   if (state.running) { const t = taskById(state.running.taskId); if (t && !t.done) return t; }
@@ -226,7 +227,7 @@ const ICON = {
   heute: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4"/><circle cx="12" cy="15" r="1.6" fill="currentColor"/></svg>',
   plan: '<svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
   fokus: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg>',
-  ziele: '<svg viewBox="0 0 24 24"><path d="M12 2.5 14 9.5l7 2.5-7 2.5-2 7-2-7-7-2.5 7-2.5Z"/></svg>',
+  kategorien: '<svg viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0Z"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>',
   rueckblick: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5Z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
@@ -242,7 +243,7 @@ const ROUTES = [
   { id: 'heute', label: 'Heute' },
   { id: 'plan', label: 'Plan' },
   { id: 'fokus', label: 'Fokus' },
-  { id: 'ziele', label: 'Ziele' },
+  { id: 'kategorien', label: 'Kategorien' },
   { id: 'rueckblick', label: 'Rückblick' },
 ];
 
@@ -308,15 +309,9 @@ function tick() {
   document.querySelectorAll('[data-sum]').forEach(el => {
     const [kind] = el.dataset.sum.split(':');
     const t = todayKey();
-    if (kind === 'today') el.textContent = fmtH(rangeMs(t, addDays(t, 1), isQuestTask));
-    if (kind === 'week') { const w = startOfWeek(t); el.textContent = fmtH(rangeMs(w, addDays(w, 7), isQuestTask)); }
+    if (kind === 'today') el.textContent = fmtH(rangeMs(t, addDays(t, 1)));
+    if (kind === 'week') { const w = startOfWeek(t); el.textContent = fmtH(rangeMs(w, addDays(w, 7))); }
   });
-  const wb = $('[data-weekbar]');
-  if (wb) {
-    const w = startOfWeek(todayKey());
-    const ms = rangeMs(w, addDays(w, 7), isQuestTask);
-    wb.style.width = Math.min(100, ms / 36e5 / (state.settings.weeklyGoal || 1) * 100) + '%';
-  }
   const live = $('.sess.live');
   if (live && state.running) {
     const mins = (Date.now() - state.running.start) / 60000;
@@ -370,7 +365,7 @@ function bindTaskActions(root) {
   });
 }
 
-function questOptions(selected, emptyLabel = 'Ohne Ziel') {
+function questOptions(selected, emptyLabel = 'Ohne Kategorie') {
   return `<option value="">${emptyLabel}</option>` + activeQuests().map(q => `<option value="${q.id}" ${q.id === selected ? 'selected' : ''}>${esc(q.name)}</option>`).join('');
 }
 
@@ -408,18 +403,19 @@ const VIEWS = {};
 VIEWS.heute = () => {
   const k = todayKey();
   const list = tasksOn(k);
+  const filter = state.ui.filter && questById(state.ui.filter) ? state.ui.filter : '';
+  const match = t => !filter || t.questId === filter;
   const open = list.filter(t => !t.done);
-  const qOpen = open.filter(isQuestTask), oOpen = open.filter(t => !isQuestTask(t));
-  const done = list.filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  const goal = state.settings.weeklyGoal;
+  const shown = open.filter(match);
+  const done = list.filter(t => t.done && match(t)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   const mode = state.ui.todayMode;
+  const cats = activeQuests();
   return `
   <div class="day-head">
     <div><h1>${longDate(k)}</h1><p class="sub">${open.length ? open.length + (open.length === 1 ? ' offene Aufgabe' : ' offene Aufgaben') : 'Alles erledigt für heute.'}</p></div>
     <div class="hours">
       <div class="big"><span data-sum="today"></span><small>Std. heute</small></div>
-      <div class="bar"><i data-weekbar></i></div>
-      <div class="goal"><span data-sum="week"></span> von ${goal} Ziel-Stunden diese Woche</div>
+      <div class="goal"><span data-sum="week"></span> Std. diese Woche</div>
     </div>
   </div>
   <div class="only-mobile" style="margin-top:16px"><div class="seg" id="mode-seg">
@@ -428,13 +424,13 @@ VIEWS.heute = () => {
   </div></div>
   <div class="today-grid" data-mode="${mode}">
     <div class="list-col">
-      <h2>Ziel-Arbeit</h2>
-      ${addForm()}
-      <ul class="tasks" id="list-q">${qOpen.map(t => taskItem(t, { reorder: true })).join('') || (activeQuests().length ? '<li class="empty">Was bringt dich heute deinen Zielen näher?</li>' : '<li class="empty">Lege unter <a href="#ziele">Ziele</a> fest, worauf du hinarbeitest.</li>')}</ul>
-      <details class="fold" ${state.ui.otherOpen ? 'open' : ''} id="fold-other">
-        <summary><h2>Sonstiges · ${oOpen.length}</h2></summary>
-        <ul class="tasks">${oOpen.map(t => taskItem(t, { reorder: true })).join('') || '<li class="empty">Nichts weiter.</li>'}</ul>
-      </details>
+      <h2>Aufgaben</h2>
+      ${cats.length ? `<div class="filters" id="filters" role="group" aria-label="Nach Kategorie filtern">
+        <button data-f="" class="${filter ? '' : 'on'}">Alle</button>
+        ${cats.map(q => `<button data-f="${q.id}" class="${filter === q.id ? 'on' : ''}"><i class="c" style="background:${q.color}"></i>${esc(q.name)}</button>`).join('')}
+      </div>` : ''}
+      ${addForm(filter)}
+      <ul class="tasks">${shown.map(t => taskItem(t, { reorder: true })).join('') || `<li class="empty">${filter ? 'Keine offenen Aufgaben in dieser Kategorie.' : 'Was steht heute an?'}</li>`}</ul>
       <h2>Erledigt · ${done.length}</h2>
       <ul class="tasks">${done.map(t => taskItem(t)).join('') || '<li class="empty">Hier sammelt sich, was du heute geschafft hast.</li>'}</ul>
     </div>
@@ -447,11 +443,11 @@ VIEWS.heute = () => {
   </div>`;
 };
 
-function addForm() {
+function addForm(filter) {
   const pos = state.ui.addPos;
   return `<form class="card add-task" id="add-form" autocomplete="off">
     <input id="add-input" placeholder="Neue Aufgabe…" enterkeyhint="done" aria-label="Neue Aufgabe">
-    <select id="add-quest" aria-label="Ziel">${questOptions(state.ui.addQuest)}</select>
+    <select id="add-quest" aria-label="Kategorie">${questOptions(filter || state.ui.addQuest)}</select>
     <div class="pos" role="group" aria-label="Position"><button type="button" data-pos="top" class="${pos === 'top' ? 'on' : ''}">Oben</button><button type="button" data-pos="bottom" class="${pos === 'bottom' ? 'on' : ''}">Unten</button></div>
   </form>`;
 }
@@ -478,7 +474,11 @@ VIEWS.heuteBind = () => {
     if (!b) return;
     state.ui.todayMode = b.dataset.mode; save(); rendered = ''; render();
   });
-  $('#fold-other').addEventListener('toggle', e => { state.ui.otherOpen = e.target.open; save(); });
+  $('#filters')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    state.ui.filter = b.dataset.f; save(); render();
+  });
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
 };
 
@@ -575,42 +575,31 @@ function completeInFocus(t) {
   render();
 }
 
-VIEWS.ziele = () => {
-  const quests = activeQuests();
+VIEWS.kategorien = () => {
+  const cats = activeQuests();
   const archived = state.quests.filter(q => q.archived);
   const w = startOfWeek(todayKey());
-  const y = parseKey(todayKey()).getFullYear();
-  const qCard = q => {
+  const card = q => {
     const week = rangeMs(w, addDays(w, 7), t => t && t.questId === q.id);
     const total = state.sessions.filter(s => taskById(s.taskId)?.questId === q.id).reduce((a, s) => a + s.end - s.start, 0)
       + (state.running && taskById(state.running.taskId)?.questId === q.id ? Date.now() - state.running.start : 0);
     const open = state.tasks.filter(t => t.questId === q.id && !t.done).length;
     const done = state.tasks.filter(t => t.questId === q.id && t.done).length;
     return `<article class="card quest" style="--qc:${q.color}" data-q="${q.id}">
-      <div class="row"><span class="chip"><i class="c" style="background:${q.color}"></i>Ziel</span><span class="spacer"></span><button class="btn small ghost" data-edit="${q.id}">Bearbeiten</button></div>
-      <h3>${esc(q.name)}</h3>
-      ${q.why ? `<p class="why">${esc(q.why)}</p>` : '<p class="why muted">Warum ist dir das wichtig?</p>'}
-      <div class="stat"><div><b>${fmtH(week)}</b>Std. diese Woche</div><div><b>${fmtH(total)}</b>Std. gesamt</div><div><b>${done}/${done + open}</b>Aufgaben</div></div>
+      <div class="row"><h3 style="flex:1;min-width:0">${esc(q.name)}</h3><button class="btn small ghost" data-edit="${q.id}">Bearbeiten</button></div>
+      <div class="stat"><div><b>${fmtH(week)}</b>Std. diese Woche</div><div><b>${fmtH(total)}</b>Std. gesamt</div><div><b>${open}</b>offen</div><div><b>${done}</b>erledigt</div></div>
     </article>`;
   };
   return `
-  <h1>Ziele</h1>
-  <p class="sub">Von der Vision bis zur einzelnen Stunde: Jede Aufgabe kann zu einem Ziel gehören. Zeit auf Ziel-Aufgaben zählt als Ziel-Stunde.</p>
-  <h2>Vision</h2>
-  <div class="card vision">
-    <div class="field"><label for="v-vision">Wer möchte ich sein, was will ich im Leben erreichen?</label><textarea id="v-vision" placeholder="Meine langfristige Vision…">${esc(state.settings.vision)}</textarea></div>
-    <div class="field"><label for="v-year">Was ist mein Ziel für ${y}?</label><textarea id="v-year" placeholder="Dieses Jahr will ich…">${esc(state.settings.yearGoal)}</textarea></div>
+  <h1>Kategorien</h1>
+  <p class="sub">Ordne Aufgaben einer Kategorie zu, z. B. Studium, Arbeit oder Sport. Im Rückblick siehst du, wie viel Zeit in jede Kategorie geflossen ist.</p>
+  <h2>Kategorien · ${cats.length}</h2>
+  <div class="quests">${cats.map(card).join('')}
+    <button class="card quest empty" id="new-quest" style="--qc:var(--line);cursor:pointer;font-weight:600;color:var(--text-2)">${ICON.plus} Neue Kategorie</button>
   </div>
-  <h2>Aktuelle Ziele · ${quests.length}</h2>
-  <p class="sub" style="margin-top:-4px;font-size:14px">Tipp: Wenige Ziele gleichzeitig (etwa drei) halten den Fokus klar.</p>
-  <div class="quests">${quests.map(qCard).join('')}
-    <button class="card quest empty" id="new-quest" style="--qc:var(--line);cursor:pointer;font-weight:600;color:var(--text-2)">${ICON.plus} Neues Ziel</button>
-  </div>
-  ${archived.length ? `<details class="fold"><summary><h2>Archiv · ${archived.length}</h2></summary><div class="quests">${archived.map(qCard).join('')}</div></details>` : ''}`;
+  ${archived.length ? `<details class="fold"><summary><h2>Archiv · ${archived.length}</h2></summary><div class="quests">${archived.map(card).join('')}</div></details>` : ''}`;
 };
-VIEWS.zieleBind = () => {
-  $('#v-vision').addEventListener('input', e => { state.settings.vision = e.target.value; save(); });
-  $('#v-year').addEventListener('input', e => { state.settings.yearGoal = e.target.value; save(); });
+VIEWS.kategorienBind = () => {
   $('#new-quest').onclick = () => openQuestSheet(null);
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openQuestSheet(questById(b.dataset.edit)));
 };
@@ -620,16 +609,15 @@ VIEWS.rueckblick = () => {
   const w = reviewWeek || startOfWeek(todayKey());
   const wEnd = addDays(w, 7);
   const iw = isoWeek(w);
-  const goal = state.settings.weeklyGoal;
-  const questMs = rangeMs(w, wEnd, isQuestTask);
   const allMs = rangeMs(w, wEnd);
+  const activeDays = [...Array(7)].map((_, i) => addDays(w, i)).filter(k => rangeMs(k, addDays(k, 1)) > 0).length;
   const doneTasks = state.tasks.filter(t => t.done && t.doneAt && t.doneAt >= parseKey(w).getTime() && t.doneAt < parseKey(wEnd).getTime())
     .sort((a, b) => a.doneAt - b.doneAt);
   const days = [...Array(7)].map((_, i) => addDays(w, i));
-  // Balken pro Tag, gestapelt nach Ziel
+  // Balken pro Tag, gestapelt nach Kategorie
   const perDay = days.map(k => {
     const parts = activeQuests().concat(state.quests.filter(q => q.archived)).map(q => ({ q, ms: rangeMs(k, addDays(k, 1), t => t && t.questId === q.id) })).filter(p => p.ms > 0);
-    const other = rangeMs(k, addDays(k, 1), t => !isQuestTask(t));
+    const other = rangeMs(k, addDays(k, 1), t => !isCatTask(t));
     return { k, parts, other, total: parts.reduce((a, p) => a + p.ms, 0) + other };
   });
   const maxDay = Math.max(36e5 * 2, ...perDay.map(d => d.total));
@@ -640,6 +628,7 @@ VIEWS.rueckblick = () => {
   const labels = perDay.map(d => `<div>${WD[parseKey(d.k).getDay()]}<br>${fmtH(d.total)}</div>`).join('');
   const qRows = state.quests.map(q => ({ q, ms: rangeMs(w, wEnd, t => t && t.questId === q.id) })).filter(x => x.ms > 0 || !x.q.archived);
   const maxQ = Math.max(1, ...qRows.map(x => x.ms));
+  const topCat = qRows.filter(x => x.ms > 0).sort((a, b) => b.ms - a.ms)[0];
   const rev = state.reviews[iw.key] || {};
   const thisWeek = w === startOfWeek(todayKey());
 
@@ -672,15 +661,15 @@ VIEWS.rueckblick = () => {
     </div>
   </div>
   <div class="kpis">
-    <div class="card kpi"><div class="v">${fmtH(questMs)}<small class="muted" style="font-size:14px"> / ${goal}</small></div><div class="l">Ziel-Stunden</div><div class="bar"><i style="width:${Math.min(100, questMs / 36e5 / (goal || 1) * 100)}%"></i></div></div>
     <div class="card kpi"><div class="v">${fmtH(allMs)}</div><div class="l">Stunden gesamt</div></div>
-    <div class="card kpi"><div class="v">${allMs ? Math.round(questMs / allMs * 100) : 0} %</div><div class="l">Anteil Ziel-Arbeit</div></div>
+    <div class="card kpi"><div class="v">${fmtH(activeDays ? allMs / activeDays : 0)}</div><div class="l">Ø Std. pro Arbeitstag</div></div>
+    <div class="card kpi"><div class="v">${topCat ? esc(topCat.q.name) : '–'}</div><div class="l">Meiste Zeit</div></div>
     <div class="card kpi"><div class="v">${doneTasks.length}</div><div class="l">Erledigte Aufgaben</div></div>
   </div>
   <h2>Stunden pro Tag</h2>
   <div class="card"><div class="days-chart">${chart}</div><div class="days-labels">${labels}</div></div>
-  <h2>Stunden pro Ziel</h2>
-  <div class="card qbars">${qRows.map(x => `<div class="qbar"><div class="row"><span class="chip"><i class="c" style="background:${x.q.color}"></i>${esc(x.q.name)}</span><span class="spacer"></span><strong>${fmtH(x.ms)} Std.</strong></div><div class="bar"><i style="width:${x.ms / maxQ * 100}%;background:${x.q.color}"></i></div></div>`).join('') || '<div class="muted">Noch keine Ziele angelegt.</div>'}</div>
+  <h2>Stunden pro Kategorie</h2>
+  <div class="card qbars">${qRows.map(x => `<div class="qbar"><div class="row"><span class="chip"><i class="c" style="background:${x.q.color}"></i>${esc(x.q.name)}</span><span class="spacer"></span><strong>${fmtH(x.ms)} Std.</strong></div><div class="bar"><i style="width:${x.ms / maxQ * 100}%;background:${x.q.color}"></i></div></div>`).join('') || '<div class="muted">Noch keine Kategorien angelegt.</div>'}</div>
   <h2>Wochen-Logbuch</h2>
   <div class="card week-cal" id="week-cal"><div class="week-cal-inner"><div class="wc-head"></div>${heads}${hoursCol}${cols}</div></div>
   <h2>Reflexion</h2>
@@ -688,7 +677,7 @@ VIEWS.rueckblick = () => {
     <div class="field"><label for="r-good">Was lief gut?</label><textarea id="r-good" data-r="good" placeholder="…">${esc(rev.good)}</textarea></div>
     <div class="field"><label for="r-bad">Was lief nicht so gut, und warum?</label><textarea id="r-bad" data-r="bad" placeholder="…">${esc(rev.bad)}</textarea></div>
     <div class="field"><label for="r-change">Was ändere ich nächste Woche?</label><textarea id="r-change" data-r="change" placeholder="…">${esc(rev.change)}</textarea></div>
-    <div class="field"><label for="r-goal">Ziel-Stunden für die nächste Woche</label><textarea id="r-goal" data-r="next" placeholder="z. B. 15 Stunden: 8 Projekt, 4 Laufen, 3 Lernen" style="min-height:40px">${esc(rev.next)}</textarea></div>
+    <div class="field"><label for="r-goal">Was nehme ich mir für nächste Woche vor?</label><textarea id="r-goal" data-r="next" placeholder="z. B. 10 Stunden Studium, 3 Mal Sport" style="min-height:40px">${esc(rev.next)}</textarea></div>
   </div>
   <h2>Done-Liste · ${doneTasks.length}</h2>
   <div class="card"><ul class="done-list">${doneTasks.map(t => { const q = questById(t.questId); return `<li><span class="ok">✓</span><span style="flex:1">${esc(t.title)}</span>${q ? `<i class="c" style="width:8px;height:8px;border-radius:50%;background:${q.color}"></i>` : ''}<span class="muted">${WD[new Date(t.doneAt).getDay()]}</span></li>`; }).join('') || '<li class="muted">Noch nichts erledigt in dieser Woche.</li>'}</ul></div>`;
@@ -728,7 +717,7 @@ function openTaskSheet(t) {
     <h3>Aufgabe</h3>
     <form class="form" id="task-form" autocomplete="off">
       <label>Titel<input type="text" name="title" value="${esc(t.title)}" required autofocus></label>
-      <label>Ziel<select name="questId">${questOptions(t.questId)}</select></label>
+      <label>Kategorie<select name="questId">${questOptions(t.questId)}</select></label>
       <div class="two">
         <label>Tag<input type="date" name="date" value="${t.date || ''}"></label>
         <label>Geschätzt (Min.)<input type="number" name="estimate" min="0" step="5" inputmode="numeric" value="${t.estimate || ''}"></label>
@@ -846,10 +835,9 @@ function openQuestSheet(q) {
   const isNew = !q;
   const color = q ? q.color : COLORS[state.quests.length % COLORS.length];
   openSheet(`
-    <h3>${isNew ? 'Neues Ziel' : 'Ziel bearbeiten'}</h3>
+    <h3>${isNew ? 'Neue Kategorie' : 'Kategorie bearbeiten'}</h3>
     <form class="form" id="q-form" autocomplete="off">
-      <label>Name<input type="text" name="name" value="${esc(q?.name)}" placeholder="z. B. Halbmarathon laufen" required autofocus></label>
-      <label>Warum ist dir das wichtig?<textarea name="why" placeholder="Wohin bringt dich dieses Ziel?">${esc(q?.why)}</textarea></label>
+      <label>Name<input type="text" name="name" value="${esc(q?.name)}" placeholder="z. B. Studium" required autofocus></label>
       <label>Farbe<div class="swatches">${COLORS.map(c => `<button type="button" data-c="${c}" class="${c === color ? 'on' : ''}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join('')}</div></label>
       <div class="actions">
         ${isNew ? '' : `<button type="button" class="btn ghost" id="q-arch">${q.archived ? 'Wiederherstellen' : 'Archivieren'}</button><button type="button" class="btn ghost danger" id="q-del">Löschen</button>`}
@@ -867,15 +855,15 @@ function openQuestSheet(q) {
       e.preventDefault();
       const name = f.elements.name.value.trim();
       if (!name) return;
-      if (isNew) state.quests.push({ id: uid(), name, why: f.elements.why.value, color: c, archived: false });
-      else Object.assign(q, { name, why: f.elements.why.value, color: c });
+      if (isNew) state.quests.push({ id: uid(), name, color: c, archived: false });
+      else Object.assign(q, { name, color: c });
       save(); closeSheet();
     };
     sheet.querySelector('#q-cancel').onclick = closeSheet;
     if (!isNew) {
       sheet.querySelector('#q-arch').onclick = () => { q.archived = !q.archived; save(); closeSheet(); };
       sheet.querySelector('#q-del').onclick = () => {
-        if (!confirm('Ziel „' + q.name + '“ löschen? Die Aufgaben bleiben erhalten, verlieren aber die Zuordnung.')) return;
+        if (!confirm('Kategorie „' + q.name + '“ löschen? Die Aufgaben bleiben erhalten, verlieren aber die Zuordnung.')) return;
         state.tasks.forEach(t => { if (t.questId === q.id) t.questId = null; });
         state.quests = state.quests.filter(x => x !== q);
         save(); closeSheet();
@@ -889,7 +877,6 @@ function openSettings() {
   openSheet(`
     <h3>Einstellungen</h3>
     <form class="form" id="set-form">
-      <label>Wochenziel (Ziel-Stunden)<input type="number" name="goal" min="1" max="100" inputmode="numeric" value="${s.weeklyGoal}"></label>
       <label>Erscheinungsbild<select name="theme">
         <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
         <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
@@ -911,7 +898,6 @@ function openSettings() {
     f.elements.theme.onchange = () => { s.theme = f.elements.theme.value; save(); applyTheme(); };
     f.onsubmit = e => {
       e.preventDefault();
-      s.weeklyGoal = Math.max(1, parseInt(f.elements.goal.value, 10) || 15);
       s.theme = f.elements.theme.value;
       save(); closeSheet();
     };
@@ -938,7 +924,7 @@ function openSettings() {
       } catch (err) { toast('Diese Datei ist kein gültiges Backup'); }
     };
     sheet.querySelector('#wipe').onclick = () => {
-      if (!confirm('Wirklich alle Aufgaben, Ziele und Zeiten löschen? Das kann nicht rückgängig gemacht werden.')) return;
+      if (!confirm('Wirklich alle Aufgaben, Kategorien und Zeiten löschen? Das kann nicht rückgängig gemacht werden.')) return;
       state = freshState(); saveNow(); closeSheet();
     };
   });

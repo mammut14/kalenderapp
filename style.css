@@ -347,3 +347,16 @@ html, body { overflow-x: hidden; }
 .toast { width: max-content; }
 .toast span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 900px) { .only-mobile { display: none; } }
+
+/* ---------- Kategorie-Filter ---------- */
+.filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px; margin-top: -2px; scrollbar-width: none; }
+.filters::-webkit-scrollbar { display: none; }
+.filters button {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 99px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2);
+}
+.filters button .c { width: 8px; height: 8px; border-radius: 50%; }
+.filters button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.quest .stat { flex-wrap: wrap; }
+.kpi .v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#new-quest svg, #add-time svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; vertical-align: -3px; }
