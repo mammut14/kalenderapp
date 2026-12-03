@@ -579,3 +579,6 @@ body.dragging .board { scroll-snap-type: none; }
 .time-group .dt-row input[type=date] { width: calc(10ch + 34px); font-variant-numeric: tabular-nums; }
 .time-group .dt-row input[type=time] { width: calc(5ch + 34px); font-variant-numeric: tabular-nums; }
 .time-group .dt-row { grid-template-columns: auto auto; justify-content: start; column-gap: 18px; }
+.time-group input::-webkit-calendar-picker-indicator { margin-left: 14px; }
+.time-group .dt-row input[type=date] { width: calc(10ch + 42px); }
+.time-group .dt-row input[type=time] { width: calc(5ch + 42px); }
