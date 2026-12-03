@@ -44,3 +44,26 @@ python -m http.server 8765
 ```
 und http://localhost:8765 öffnen. Icons neu erzeugen: `node tools/make-icons.js`.
 Bei Änderungen an den Dateien die Version in `sw.js` und die `?v=` in `index.html` erhöhen.
+
+## iCloud-Kalender anzeigen (nur lesen)
+
+Leitstern kann einen Kalender aus der iPhone-Kalender-App anzeigen. Er wird beim Öffnen, alle 5 Minuten
+und beim Zurückkehren in die App neu geladen. Ändern kannst du ihn weiterhin nur in der Kalender-App.
+
+So funktioniert es: iCloud gibt den Kalender als „Öffentlicher Kalender“ unter einem geheimen Link frei.
+Ein kleiner Cloudflare Worker (`worker/worker.js`) in deinem eigenen kostenlosen Cloudflare-Konto holt den
+Kalender dort ab und reicht ihn an Leitstern weiter. Der Worker speichert nichts. Der iCloud-Link liegt nur als
+Secret im Worker, Leitstern kennt nur die Worker-Adresse und einen Schlüssel.
+
+1. **iCloud-Link holen:** iPhone → Kalender-App → unten „Kalender“ → beim gewünschten Kalender auf ⓘ →
+   „Öffentlicher Kalender“ einschalten → „Link teilen …“ → kopieren (beginnt mit `webcal://`).
+2. **Cloudflare-Konto:** auf dash.cloudflare.com kostenlos registrieren und E-Mail bestätigen.
+3. **Worker anlegen:** „Workers & Pages“ → „Create“ → „Create Worker“ (Hello World) → Name
+   `leitstern-kalender` → „Deploy“ → „Edit code“ → Inhalt von `worker/worker.js` einfügen → „Deploy“.
+4. **Schlüssel:** in Leitstern ⚙︎ → iCloud-Kalender → „Erzeugen“ → „Kopieren“.
+5. **Secrets im Worker:** Worker → „Settings“ → „Variables and Secrets“ → „Add“ → Typ „Secret“:
+   `ICS_URL` = iCloud-Link, `ACCESS_KEY` = Schlüssel aus Schritt 4 → „Deploy“.
+6. **Verbinden:** Worker-Adresse (`https://leitstern-kalender.<name>.workers.dev`) in Leitstern eintragen →
+   „Verbinden & testen“.
+
+Weitere Kalender: im Worker zusätzlich `ICS_URL_2`, `ICS_URL_3` … anlegen.

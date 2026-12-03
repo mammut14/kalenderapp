@@ -497,8 +497,89 @@ function eventsOn(k) {
   }
   return out.sort((x, y) => evMs(x)[0] - evMs(y)[0]);
 }
+// ---------------------------------------------------------------- iCloud-Kalender (nur lesen)
+const ICAL_CACHE_KEY = 'leitstern.ical.v1';
+const ICAL_DEFAULT_COLOR = '#a78bfa';
+let extInstances = [];      // aufgeklappte Termine im Zeitfenster
+let icalStatus = { ok: null, msg: '', at: 0 };
+function icalCfg() { return state.settings.ical || null; }
+function icalConfigured() { const c = icalCfg(); return !!(c && c.url && c.key); }
+function rebuildExt(text) {
+  try {
+    const now = Date.now();
+    extInstances = ICS.expand(ICS.parse(text), now - 120 * 864e5, now + 400 * 864e5);
+  } catch (err) { console.warn('ICS', err); extInstances = []; }
+}
+(function loadIcalCache() {
+  try { const c = JSON.parse(localStorage.getItem(ICAL_CACHE_KEY) || 'null'); if (c && c.text) { rebuildExt(c.text); icalStatus = { ok: true, msg: '', at: c.at || 0 }; } } catch (e) {}
+})();
+let icalBusy = false, icalPending = null;
+function syncIcal(opts = {}) {
+  // Läuft schon ein Abruf, auf dessen Ende warten und danach (mit evtl. neuen Daten) erneut abrufen
+  if (icalBusy) return (icalPending = (icalPending || Promise.resolve()).then(() => new Promise(r => setTimeout(r, 50))).then(() => syncIcalNow(opts)));
+  return syncIcalNow(opts);
+}
+async function syncIcalNow({ quiet = true } = {}) {
+  if (!icalConfigured()) return false;
+  while (icalBusy) await new Promise(r => setTimeout(r, 50));
+  icalBusy = true;
+  const c = icalCfg();
+  try {
+    const res = await fetch(c.url.trim(), { headers: { 'X-Leitstern-Key': c.key.trim() }, cache: 'no-store' });
+    const text = await res.text();
+    if (res.status === 401) throw new Error('Schlüssel passt nicht zum Worker.');
+    if (!res.ok) throw new Error(text.slice(0, 140) || ('Fehler ' + res.status));
+    if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('Die Antwort ist kein Kalender. Stimmt die Worker-Adresse?');
+    localStorage.setItem(ICAL_CACHE_KEY, JSON.stringify({ at: Date.now(), text }));
+    rebuildExt(text);
+    icalStatus = { ok: true, msg: '', at: Date.now() };
+    if ($('#sheet').hidden) render();
+    return true;
+  } catch (err) {
+    icalStatus = { ok: false, msg: err.message === 'Failed to fetch' ? 'Worker nicht erreichbar. Stimmt die Adresse, und bist du online?' : err.message, at: icalStatus.at };
+    if (!quiet) toast('iCloud-Kalender: ' + icalStatus.msg);
+    return false;
+  } finally { icalBusy = false; icalPending = null; }
+}
+function clearIcal() { localStorage.removeItem(ICAL_CACHE_KEY); extInstances = []; icalStatus = { ok: null, msg: '', at: 0 }; }
+// Externe Termine eines Tages in derselben Form wie eigene Termine
+function extOn(k) {
+  if (!icalConfigured()) return [];
+  const a = dtMs(k, '00:00'), b = dtMs(addDays(k, 1), '00:00');
+  return extInstances.filter(x => x.endMs > a && x.startMs < b).map(x => {
+    const sd = new Date(x.startMs), ed = new Date(x.allDay ? x.endMs - 1 : x.endMs);
+    return {
+      id: x.id, ext: true, allDay: x.allDay, title: x.title, notes: [x.location, x.notes].filter(Boolean).join('\n'),
+      date: dateKey(sd), start: fmtTime(x.startMs), endDate: dateKey(ed), end: x.allDay ? '23:59' : fmtTime(x.endMs),
+      startMs: x.startMs, endMs: x.endMs, recurring: x.recurring, day: k, location: x.location, rawNotes: x.notes,
+    };
+  });
+}
+// Alle Termine eines Tages (eigene + iCloud), sortiert
+function agendaOn(k) {
+  const own = eventsOn(k).map(e => ({ ...e, day: k }));
+  return [...own, ...extOn(k)].sort((x, y) => (y.allDay ? 1 : 0) - (x.allDay ? 1 : 0) || evMs(x)[0] - evMs(y)[0]);
+}
+function findExt(id) { const x = extInstances.find(e => e.id === id); return x ? extOn(dateKey(new Date(x.startMs))).find(e => e.id === id) : null; }
+function openExtSheet(e) {
+  const when = e.allDay
+    ? (e.date === e.endDate ? `${longDate(e.date)}, ganztägig` : `${longDate(e.date)} – ${longDate(e.endDate)}, ganztägig`)
+    : (e.date === e.endDate ? `${longDate(e.date)}, ${e.start} – ${e.end}` : `${longDate(e.date)} ${e.start} – ${longDate(e.endDate)} ${e.end}`);
+  openSheet(`
+    <h3><span class="ext-badge" style="--qc:${evColor(e)}"></span>${esc(e.title)}</h3>
+    <div class="ext-info">
+      <div>${esc(when)}${e.recurring ? ' · wiederkehrend' : ''}</div>
+      ${e.location ? `<div class="muted">${esc(e.location)}</div>` : ''}
+      ${e.rawNotes ? `<p>${esc(e.rawNotes).replace(/\n/g, '<br>')}</p>` : ''}
+      <p class="muted" style="font-size:12.5px">Aus deinem iCloud-Kalender (${esc(icalCfg()?.name || 'iCloud')}). Ändern kannst du ihn in der Kalender-App auf dem iPhone.</p>
+    </div>
+    <div class="form"><div class="actions"><span class="spacer"></span><button type="button" class="btn primary" id="ext-ok">OK</button></div></div>`,
+  sheet => { sheet.querySelector('#ext-ok').onclick = closeSheet; });
+}
+
 function findEvent(id) { return (state.events || []).find(e => e.id === id); }
 function openEventFromEl(el) {
+  if (el && el.dataset.ev && el.dataset.ev.startsWith('ext:')) { const x = findExt(el.dataset.ev); if (x) openExtSheet(x); return; }
   const ev = el && findEvent(el.dataset.ev);
   if (ev) openEventSheet(ev, { occDate: el.dataset.date || ev.date });
 }
@@ -519,12 +600,12 @@ function evMs(e) {
   if (en <= st) en = st + 30 * 60000;
   return [st, en];
 }
-function evColor(e) { const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
+function evColor(e) { if (e.ext) return icalCfg()?.color || ICAL_DEFAULT_COLOR; const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
 
 // Zeichnet Termine (voll) und erfasste Zeit (schraffiert) in eine Tagesspalte.
 // Überschneiden sich beide, liegen Termine links und erfasste Zeit rechts daneben.
 function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
-  const evs = eventsOn(k).map(e => ({ e, r: evMs(e) })).filter(x => x.r[1] > fromMs && x.r[0] < toMs);
+  const evs = agendaOn(k).filter(e => !e.allDay).map(e => ({ e, r: e.ext ? [e.startMs, e.endMs] : evMs(e) })).filter(x => x.r[1] > fromMs && x.r[0] < toMs);
   const sess = allSessions().filter(s => overlap(s, fromMs, toMs) > 0);
   const hit = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
   // Spuren für sich überschneidende Termine
@@ -543,7 +624,7 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const region = withSess ? SPLIT : 100;
     const w = region / nL;
     const h = Math.max(16, (en - st) / 36e5 * px);
-    html += `<div class="ev" data-ev="${x.e.id}" data-date="${x.e.date}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
+    html += `<div class="ev ${x.e.ext ? 'ext' : ''}" data-ev="${x.e.id}" data-date="${x.e.date}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
       ${evInner(x.e, h)}</div>`;
   }
   for (const s of sess) {
@@ -587,9 +668,10 @@ function addMinutes(hhmm, m) {
 function eventRow(e) {
   const c = evColor(e);
   const k = e.day || e.date;
+  if (e.allDay) return `<li class="ev-row ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">ganz-<br><small>tägig</small></span><span class="ev-title">${esc(e.title)}</span>${e.ext ? '<span class="ev-rep" title="iCloud">☁︎</span>' : ''}</li>`;
   const top = e.date === k ? e.start : '…';
   const bottom = (e.endDate || e.date) === k ? e.end : (e.date === k ? 'bis ' + shortDate(e.endDate) : '…');
-  return `<li class="ev-row" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">${top}<br><small>${bottom}</small></span><span class="ev-title">${esc(e.title)}</span>${isRecurring(e) ? '<span class="ev-rep" title="Wiederholt sich">↻</span>' : ''}</li>`;
+  return `<li class="ev-row ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${c}"><span class="ev-time">${top}<br><small>${bottom}</small></span><span class="ev-title">${esc(e.title)}</span>${e.ext ? '<span class="ev-rep" title="iCloud">☁︎</span>' : (isRecurring(e) ? '<span class="ev-rep" title="Wiederholt sich">↻</span>' : '')}</li>`;
 }
 
 // Tages-Logbuch: links die Uhrzeit, rechts die tatsächlich gearbeitete Zeit.
@@ -650,7 +732,7 @@ VIEWS.heute = () => {
   </div></div>
   <div class="today-grid" data-mode="${mode}">
     <div class="list-col">
-      ${eventsOn(k).length ? `<h2>Termine heute</h2><ul class="ev-list" id="today-events">${eventsOn(k).map(eventRow).join('')}</ul>` : ''}
+      ${agendaOn(k).length ? `<h2>Termine heute</h2><ul class="ev-list" id="today-events">${agendaOn(k).map(eventRow).join('')}</ul>` : ''}
       <h2>Aufgaben</h2>
       ${cats.length ? `<div class="filters" id="filters" role="group" aria-label="Nach Kategorie filtern">
         <button data-f="" class="${filter ? '' : 'on'}">Alle</button>
@@ -727,7 +809,7 @@ VIEWS.plan = () => {
     const d = parseKey(k);
     return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
       <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
-      ${eventsOn(k).length ? `<ul class="ev-list compact">${eventsOn(k).map(eventRow).join('')}</ul>` : ''}
+      ${agendaOn(k).length ? `<ul class="ev-list compact">${agendaOn(k).map(eventRow).join('')}</ul>` : ''}
       <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
@@ -1032,7 +1114,9 @@ VIEWS.kalender = () => {
   }
   const heads = days.map(k => {
     const d = parseKey(k);
-    return `<div class="cal-head ${k === t ? 'today' : ''}"><div class="d">${WD[d.getDay()]}<span>${d.getDate()}</span></div><div class="h">${fmtHM(rangeMs(k, addDays(k, 1)))}</div></div>`;
+    const allDay = agendaOn(k).filter(e => e.allDay);
+    return `<div class="cal-head ${k === t ? 'today' : ''}"><div class="d">${WD[d.getDay()]}<span>${d.getDate()}</span></div><div class="h">${fmtHM(rangeMs(k, addDays(k, 1)))}</div>
+      ${allDay.map(e => `<div class="allday ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${evColor(e)}" title="${esc(e.title)}">${esc(e.title)}</div>`).join('')}</div>`;
   }).join('');
   const cols = days.map(k => {
     const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
@@ -1538,6 +1622,11 @@ function openQuestSheet(q) {
   });
 }
 
+function icalStatusText() {
+  if (!icalConfigured()) return 'Nicht verbunden.';
+  if (icalStatus.ok === false) return '⚠︎ ' + esc(icalStatus.msg);
+  return icalStatus.at ? `Zuletzt aktualisiert: ${fmtTime(icalStatus.at)} Uhr · ${extInstances.length} Termine` : 'Noch nicht geladen.';
+}
 function openSettings() {
   const s = state.settings;
   openSheet(`
@@ -1548,6 +1637,21 @@ function openSettings() {
         <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
         <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
       </select></label>
+      <div class="ical-box">
+        <div class="ical-head">iCloud-Kalender anzeigen</div>
+        <p class="muted" style="font-size:13px;margin:0 0 10px">Zeigt einen freigegebenen iCloud-Kalender nur zum Lesen an und aktualisiert ihn alle 5 Minuten. Die Anleitung findest du in der README.</p>
+        <label>Worker-Adresse<input type="text" name="icalUrl" value="${esc(s.ical?.url || '')}" placeholder="https://leitstern-kalender.DEINNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Schlüssel<div class="row"><input type="text" name="icalKey" value="${esc(s.ical?.key || '')}" placeholder="langer geheimer Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" class="btn small" id="ical-gen">Erzeugen</button><button type="button" class="btn small" id="ical-copy">Kopieren</button></div></label>
+        <div class="two">
+          <label>Name<input type="text" name="icalName" value="${esc(s.ical?.name || 'iCloud')}"></label>
+          <label>Farbe<input type="color" name="icalColor" value="${s.ical?.color || ICAL_DEFAULT_COLOR}" class="color-input"></label>
+        </div>
+        <div class="row" style="flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="btn small primary" id="ical-test">Verbinden &amp; testen</button>
+          ${s.ical?.url ? '<button type="button" class="btn small ghost danger" id="ical-off">Trennen</button>' : ''}
+        </div>
+        <div class="ical-status" id="ical-status">${icalStatusText()}</div>
+      </div>
       <div>
         <div style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Datensicherung</div>
         <p class="muted" style="font-size:13px;margin:0 0 8px">Deine Daten liegen nur auf diesem Gerät. Exportiere sie ab und zu als Datei, z. B. in iCloud Drive.</p>
@@ -1562,9 +1666,33 @@ function openSettings() {
     </form>`, sheet => {
     const f = sheet.querySelector('#set-form');
     f.elements.theme.onchange = () => { s.theme = f.elements.theme.value; save(); applyTheme(); };
+    const readIcal = () => ({ url: f.elements.icalUrl.value.trim(), key: f.elements.icalKey.value.trim(), name: f.elements.icalName.value.trim() || 'iCloud', color: f.elements.icalColor.value });
+    sheet.querySelector('#ical-gen').onclick = () => {
+      if (f.elements.icalKey.value && !confirm('Neuen Schlüssel erzeugen? Dann musst du ihn auch im Worker (ACCESS_KEY) ersetzen.')) return;
+      const b = new Uint8Array(24); crypto.getRandomValues(b);
+      f.elements.icalKey.value = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+    sheet.querySelector('#ical-copy').onclick = async () => {
+      const v = f.elements.icalKey.value; if (!v) return;
+      try { await navigator.clipboard.writeText(v); toast('Schlüssel kopiert'); } catch (e) { f.elements.icalKey.select(); document.execCommand('copy'); toast('Schlüssel kopiert'); }
+    };
+    sheet.querySelector('#ical-test').onclick = async () => {
+      const c = readIcal();
+      if (!c.url || !c.key) { sheet.querySelector('#ical-status').textContent = 'Bitte Worker-Adresse und Schlüssel eintragen.'; return; }
+      if (!/^https?:\/\//.test(c.url)) c.url = 'https://' + c.url.replace(/^\/+/, '');
+      f.elements.icalUrl.value = c.url;
+      s.ical = c; save();
+      const st = sheet.querySelector('#ical-status'); st.textContent = 'Verbinde …'; st.className = 'ical-status';
+      const ok = await syncIcal({ quiet: true });
+      st.className = 'ical-status ' + (ok ? 'good' : 'bad');
+      st.textContent = ok ? `Verbunden: ${extInstances.length} Termine geladen.` : icalStatus.msg;
+    };
+    const off = sheet.querySelector('#ical-off');
+    if (off) off.onclick = () => { if (!confirm('iCloud-Kalender trennen? Die Termine verschwinden aus Leitstern (in iCloud bleiben sie).')) return; delete s.ical; clearIcal(); save(); closeSheet(); };
     f.onsubmit = e => {
       e.preventDefault();
       s.theme = f.elements.theme.value;
+      if (s.ical) { const c = readIcal(); Object.assign(s.ical, { name: c.name, color: c.color }); }
       save(); closeSheet();
     };
     sheet.querySelector('#exp').onclick = () => {
@@ -1629,6 +1757,10 @@ window.addEventListener('hashchange', render);
 let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
+// iCloud-Kalender: beim Start, alle 5 Minuten und beim Zurückkehren in die App aktualisieren
+syncIcal();
+setInterval(() => syncIcal(), 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - icalStatus.at > 60 * 1000) syncIcal(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service Worker:', err));
