@@ -289,6 +289,7 @@ function render() {
   const activeId = active && active.id && view.contains(active) ? active.id : null;
   const sel = activeId && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
 
+  closeCatMenu();
   view.innerHTML = VIEWS[r]();
   if (VIEWS[r + 'Bind']) VIEWS[r + 'Bind']();
 
@@ -383,6 +384,58 @@ function bindTaskActions(root) {
   });
 }
 
+// Eigene Kategorie-Auswahl mit Farbpunkt (ein natives <select> kann keine farbigen Punkte zeigen)
+function catPicker(selected, { id = '', cls = '' } = {}) {
+  const q = selected && questById(selected);
+  return `<div class="catpick ${cls}" ${id ? `id="${id}"` : ''} data-value="${q ? q.id : ''}">
+    <button type="button" class="catpick-btn" aria-haspopup="listbox" aria-label="Kategorie wählen">${catPickLabel(q)}</button>
+  </div>`;
+}
+function catPickLabel(q) {
+  return `<i class="c" style="background:${q ? q.color : 'transparent'};${q ? '' : 'box-shadow:inset 0 0 0 1px var(--text-3)'}"></i><span>${q ? esc(q.name) : 'Ohne Kategorie'}</span><svg class="caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`;
+}
+let catMenu = null;
+function closeCatMenu() { if (catMenu) { catMenu.el.remove(); catMenu.btn.setAttribute('aria-expanded', 'false'); catMenu = null; } }
+function openCatMenu(picker) {
+  closeCatMenu();
+  const btn = picker.querySelector('.catpick-btn');
+  const cur = picker.dataset.value;
+  const opts = [{ id: '', name: 'Ohne Kategorie', color: '' }, ...activeQuests()];
+  const el = document.createElement('div');
+  el.className = 'catmenu'; el.setAttribute('role', 'listbox');
+  el.innerHTML = opts.map(q => `<button type="button" role="option" data-v="${q.id}" class="${q.id === cur ? 'on' : ''}" aria-selected="${q.id === cur}">
+      <i class="c" style="background:${q.color || 'transparent'};${q.color ? '' : 'box-shadow:inset 0 0 0 1px var(--text-3)'}"></i><span>${esc(q.name)}</span>${q.id === cur ? ICON.check : ''}</button>`).join('')
+    + `<a href="#kategorien" class="catmenu-manage">${ICON.plus} Kategorien verwalten</a>`;
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect();
+  const w = Math.max(200, r.width);
+  let left = Math.min(r.left, innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + el.offsetHeight > innerHeight - 10) top = Math.max(10, r.top - el.offsetHeight - 6);
+  Object.assign(el.style, { left: Math.max(8, left) + 'px', top: top + 'px', minWidth: w + 'px' });
+  btn.setAttribute('aria-expanded', 'true');
+  catMenu = { el, btn, picker };
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-v]');
+    if (b) {
+      picker.dataset.value = b.dataset.v;
+      btn.innerHTML = catPickLabel(questById(b.dataset.v));
+      closeCatMenu();
+      picker.dispatchEvent(new CustomEvent('catchange', { bubbles: true, detail: b.dataset.v }));
+    } else if (e.target.closest('.catmenu-manage')) { closeCatMenu(); closeSheetSilently(); }
+  });
+  el.querySelector('.on, [data-v]')?.focus();
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.catpick-btn');
+  if (btn) { const p = btn.closest('.catpick'); if (catMenu && catMenu.picker === p) closeCatMenu(); else openCatMenu(p); return; }
+  if (catMenu && !e.target.closest('.catmenu')) closeCatMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && catMenu) { e.stopPropagation(); closeCatMenu(); } }, true);
+window.addEventListener('resize', closeCatMenu);
+document.addEventListener('scroll', e => { if (catMenu && !(e.target.closest && e.target.closest('.catmenu'))) closeCatMenu(); }, true);
+function closeSheetSilently() { if (!$('#sheet').hidden) { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = ''; } }
+
 function questOptions(selected, emptyLabel = 'Ohne Kategorie') {
   return `<option value="">${emptyLabel}</option>` + activeQuests().map(q => `<option value="${q.id}" ${q.id === selected ? 'selected' : ''}>${esc(q.name)}</option>`).join('');
 }
@@ -465,7 +518,7 @@ function addForm(filter) {
   const pos = state.ui.addPos;
   return `<form class="add-task" id="add-form" autocomplete="off">
     <input id="add-input" placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Neue Aufgabe">
-    <select id="add-quest" aria-label="Kategorie">${questOptions(filter || state.ui.addQuest)}</select>
+    ${catPicker(filter || state.ui.addQuest, { id: 'add-quest' })}
     ${posButtons()}
   </form>`;
 }
@@ -480,10 +533,10 @@ function bindAddForm(date) {
   form.addEventListener('submit', e => {
     e.preventDefault();
     const input = $('#add-input');
-    const t = addTask(input.value, { date, questId: $('#add-quest').value || null, pos: state.ui.addPos });
+    const t = addTask(input.value, { date, questId: $('#add-quest').dataset.value || null, pos: state.ui.addPos });
     if (t) { input.value = ''; render(); $('#add-input')?.focus(); }
   });
-  $('#add-quest').addEventListener('change', e => { state.ui.addQuest = e.target.value; save(); });
+  $('#add-quest').addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); $('#add-input')?.focus(); });
   form.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
 }
 
@@ -516,7 +569,7 @@ VIEWS.plan = () => {
     const d = parseKey(k);
     return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
       <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
-      <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${posButtons()}</form>
+      <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
   };
@@ -532,7 +585,7 @@ VIEWS.plan = () => {
   <div class="board" id="board">${days.map(col).join('')}
     <section class="board-col" data-day="">
       <div class="col-head"><b>Später</b><small>${bl.length || ''}</small></div>
-      <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Für später notieren…" enterkeyhint="done" aria-label="Aufgabe für später">${posButtons()}</form>
+      <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Für später notieren…" enterkeyhint="done" aria-label="Aufgabe für später">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${bl.map(x => taskItem(x, { reorder: true })).join('')}</ul>
     </section>
   </div>`;
@@ -554,11 +607,13 @@ VIEWS.planBind = () => {
   enableBoardDrag(board);
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
+    f.addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); f.querySelector('input').focus(); });
     f.addEventListener('submit', e => {
       e.preventDefault();
       const input = f.querySelector('input');
       const day = f.dataset.day || null;
-      if (addTask(input.value, { date: day, pos: state.ui.addPos })) {
+      const questId = f.querySelector('.catpick').dataset.value || null;
+      if (addTask(input.value, { date: day, pos: state.ui.addPos, questId })) {
         render();
         document.querySelector(`.mini-add[data-day="${day || ''}"] input`)?.focus();
       }
@@ -989,7 +1044,7 @@ function openTaskSheet(t) {
     <h3>Aufgabe</h3>
     <form class="form" id="task-form" autocomplete="off">
       <label>Titel<input type="text" name="title" value="${esc(t.title)}" required autofocus></label>
-      <label>Kategorie<select name="questId">${questOptions(t.questId)}</select></label>
+      <div class="field-like"><span>Kategorie</span>${catPicker(t.questId, { id: 't-cat', cls: 'wide' })}</div>
       <div class="two">
         <label>Tag<input type="date" name="date" value="${t.date || ''}"></label>
         <label>Geschätzt (Min.)<input type="number" name="estimate" min="0" step="5" inputmode="numeric" value="${t.estimate || ''}"></label>
@@ -1017,7 +1072,7 @@ function openTaskSheet(t) {
       const newDate = later.checked ? null : (date.value || todayKey());
       if (newDate !== t.date) { t.date = newDate; t.order = nextOrder(newDate, 'bottom'); }
       t.title = f.elements.title.value.trim() || t.title;
-      t.questId = f.elements.questId.value || null;
+      t.questId = sheet.querySelector('#t-cat').dataset.value || null;
       t.estimate = parseInt(f.elements.estimate.value, 10) || 0;
       t.notes = f.elements.notes.value;
       save(); closeSheet();
