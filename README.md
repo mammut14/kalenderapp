@@ -12,7 +12,9 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 - **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Aufgaben per Ziehen
   in einen anderen Tag verschieben (iPhone: lange drücken, dann ziehen). Reihenfolge per Ziehen oder ▲▼,
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
-- **Kalender** – Wochenansicht der tatsächlich gearbeiteten Zeit als farbige Blöcke je Kategorie.
+- **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt) als volle Blöcke und die
+  tatsächlich gearbeitete Zeit schraffiert. Auf eine freie Uhrzeit tippen oder „+ Termin“ legt einen Termin an.
+  Termine erscheinen auch in „Heute“, im Logbuch und in den Plan-Spalten.
 - **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt
   automatisch (läuft der Timer, läuft er für die nächste Aufgabe weiter).
 - **Kategorien** – farbige Kategorien anlegen, bearbeiten, archivieren; Stunden pro Woche/gesamt.

@@ -483,3 +483,29 @@ body.dragging .board { scroll-snap-type: none; }
 .catmenu button svg { width: 14px; height: 14px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .catmenu .catmenu-manage { color: var(--text-3); font-size: 13px; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; margin-top: 3px; }
 .catmenu .catmenu-manage svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* Termine (feste Zeitblöcke) */
+.ev {
+  position: absolute; z-index: 2; border-radius: 5px; padding: 3px 7px; overflow: hidden; cursor: pointer;
+  font-size: 11.5px; line-height: 1.25; color: var(--text);
+  background: color-mix(in srgb, var(--qc) 34%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--qc) 55%, transparent); border-left: 3px solid var(--qc);
+}
+.ev b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev small { color: var(--text-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ev:hover, .sess:hover { filter: brightness(1.15); }
+.cal-col[data-day], .timeline[data-day] { cursor: copy; }
+.ev-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.ev-row {
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px; cursor: pointer; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--qc) 16%, var(--surface)); border: 1px solid color-mix(in srgb, var(--qc) 35%, var(--line)); border-left: 3px solid var(--qc);
+}
+.ev-row .ev-time { font-size: 12.5px; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.2; min-width: 40px; }
+.ev-row .ev-time small { color: var(--text-3); font-size: 11px; }
+.ev-row .ev-title { font-size: 14px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-list.compact { margin-bottom: 10px; }
+.ev-list.compact .ev-row { padding: 6px 10px; }
+.ev-list.compact .ev-time { font-size: 11.5px; min-width: 34px; }
+.ev-list.compact .ev-title { font-size: 13px; }
+.log-head .btn { padding: 0 8px; }
+.page-head .total small { margin-right: 4px; }

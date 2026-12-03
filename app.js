@@ -15,6 +15,7 @@ function freshState() {
     sessions: [],
     running: null,
     reviews: {},
+    events: [],
     ui: { todayMode: 'liste', addPos: 'top', addQuest: '' },
   };
 }
@@ -26,6 +27,7 @@ function load() {
     const s = Object.assign(freshState(), JSON.parse(raw));
     s.settings = Object.assign(freshState().settings, s.settings);
     s.ui = Object.assign(freshState().ui, s.ui);
+    if (!Array.isArray(s.events)) s.events = [];
     if (!s.settings.themeV2) { s.settings.theme = 'dark'; s.settings.themeV2 = true; }
     return s;
   } catch (e) {
@@ -440,28 +442,99 @@ function questOptions(selected, emptyLabel = 'Ohne Kategorie') {
   return `<option value="">${emptyLabel}</option>` + activeQuests().map(q => `<option value="${q.id}" ${q.id === selected ? 'selected' : ''}>${esc(q.name)}</option>`).join('');
 }
 
+// ---------------------------------------------------------------- Termine (feste Zeitblöcke)
+const EV_DEFAULT = '#7c8496';
+function eventsOn(k) { return (state.events || []).filter(e => e.date === k).sort((a, b) => a.start.localeCompare(b.start)); }
+function evMs(e) {
+  const d = parseKey(e.date);
+  const [sh, sm] = e.start.split(':').map(Number), [eh, em] = e.end.split(':').map(Number);
+  const st = new Date(d); st.setHours(sh, sm, 0, 0);
+  const en = new Date(d); en.setHours(eh, em, 0, 0);
+  if (en <= st) en.setTime(st.getTime() + 30 * 60000);
+  return [st.getTime(), en.getTime()];
+}
+function evColor(e) { const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
+
+// Zeichnet Termine (voll) und erfasste Zeit (schraffiert) in eine Tagesspalte.
+// Überschneiden sich beide, liegen Termine links und erfasste Zeit rechts daneben.
+function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
+  const evs = eventsOn(k).map(e => ({ e, r: evMs(e) })).filter(x => x.r[1] > fromMs && x.r[0] < toMs);
+  const sess = allSessions().filter(s => overlap(s, fromMs, toMs) > 0);
+  const hit = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
+  // Spuren für sich überschneidende Termine
+  const lanesEnd = [];
+  for (const x of evs) {
+    let lane = lanesEnd.findIndex(end => end <= x.r[0]);
+    if (lane < 0) { lane = lanesEnd.length; lanesEnd.push(0); }
+    lanesEnd[lane] = x.r[1]; x.lane = lane;
+  }
+  const nL = Math.max(1, lanesEnd.length);
+  const SPLIT = 58;
+  let html = '';
+  for (const x of evs) {
+    const st = Math.max(x.r[0], fromMs), en = Math.min(x.r[1], toMs);
+    const withSess = sess.some(s => hit(st, en, s.start, sessionEnd(s)));
+    const region = withSess ? SPLIT : 100;
+    const w = region / nL;
+    const h = Math.max(compact ? 12 : 18, (en - st) / 36e5 * px);
+    html += `<div class="ev" data-ev="${x.e.id}" title="${esc(x.e.title)}" style="--qc:${evColor(x.e)};top:${(st - fromMs) / 36e5 * px}px;height:${h}px;left:calc(${x.lane * w}% + 3px);width:calc(${w}% - 6px)">
+      ${h >= 14 ? `<b>${esc(x.e.title)}</b>` : ''}${h >= (compact ? 32 : 30) ? `<small>${x.e.start} – ${x.e.end}</small>` : ''}</div>`;
+  }
+  for (const s of sess) {
+    const task = taskById(s.taskId);
+    const st = Math.max(s.start, fromMs), en = Math.min(sessionEnd(s), toMs);
+    const withEv = evs.some(x => hit(st, en, x.r[0], x.r[1]));
+    const h = Math.max(compact ? 10 : 14, (en - st) / 36e5 * px);
+    const c = questColor(task);
+    const title = esc(task ? task.title : 'Gelöschte Aufgabe');
+    const pos = withEv ? `left:calc(${SPLIT}% + 1px);right:3px` : '';
+    html += `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${fromMs}" title="${title}" style="top:${(st - fromMs) / 36e5 * px}px;height:${h}px;${pos};${c ? '--qc:' + c : ''}">
+      ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 32 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small>` : ''}</div>`;
+  }
+  return html;
+}
+// Uhrzeit aus Klickposition (auf 15 Minuten gerundet)
+function timeFromY(el, clientY, px, h0 = 0) {
+  const y = clientY - el.getBoundingClientRect().top;
+  let mins = Math.floor((y / px * 60) / 15) * 15 + h0 * 60;
+  mins = Math.max(0, Math.min(23 * 60 + 45, mins));
+  return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60);
+}
+function addMinutes(hhmm, m) {
+  const [h, mi] = hhmm.split(':').map(Number);
+  const t = Math.min(23 * 60 + 59, h * 60 + mi + m);
+  return pad(Math.floor(t / 60)) + ':' + pad(t % 60);
+}
+function eventRow(e) {
+  const c = evColor(e);
+  return `<li class="ev-row" data-ev="${e.id}" style="--qc:${c}"><span class="ev-time">${e.start}<br><small>${e.end}</small></span><span class="ev-title">${esc(e.title)}</span></li>`;
+}
+
 // Tages-Logbuch: links die Uhrzeit, rechts die tatsächlich gearbeitete Zeit.
 function logbook(k) {
   const from = parseKey(k).getTime(), to = parseKey(addDays(k, 1)).getTime();
   const hp = hourPx();
   let hours = '';
   for (let h = 0; h < 24; h++) hours += `<div class="hr" style="top:${h * hp}px"><span>${pad(h)}:00</span></div>`;
-  const blocks = allSessions().filter(s => overlap(s, from, to) > 0).map(s => {
-    const t = taskById(s.taskId);
-    const st = Math.max(s.start, from), en = Math.min(sessionEnd(s), to);
-    const top = (st - from) / 36e5 * hp, height = Math.max(14, (en - st) / 36e5 * hp);
-    const c = questColor(t);
-    return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${hp}" data-from="${from}" style="top:${top}px;height:${height}px;${c ? '--qc:' + c : ''}">
-      <b>${esc(t ? t.title : 'Gelöschte Aufgabe')}</b><small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small></div>`;
-  }).join('');
+  const blocks = dayBlocks(k, from, to, hp);
   const isToday = k === todayKey();
-  return `<div class="timeline">${hours}${isToday ? `<div class="now" data-px="${hp}"></div>` : ''}${blocks}</div>`;
+  return `<div class="timeline" data-day="${k}">${hours}${isToday ? `<div class="now" data-px="${hp}"></div>` : ''}${blocks}</div>`;
 }
 
 function bindLogbook(root) {
   root.addEventListener('click', e => {
+    const ev = e.target.closest('[data-ev]');
+    if (ev) { const x = state.events.find(y => y.id === ev.dataset.ev); if (x) openEventSheet(x); return; }
     const b = e.target.closest('[data-sess]');
-    if (!b) return;
+    if (!b) {
+      const area = e.target.closest('.cal-col[data-day], .timeline[data-day]');
+      if (area) {
+        const isCal = area.classList.contains('cal-col');
+        const start = timeFromY(area, e.clientY, isCal ? CAL_PX : hourPx(), isCal ? CAL_H0 : 0);
+        openEventSheet(null, { date: area.dataset.day, start });
+      }
+      return;
+    }
     if (b.dataset.sess === 'live') { const t = taskById(state.running.taskId); if (t) openTaskSheet(t); return; }
     const s = state.sessions.find(x => x.id === b.dataset.sess);
     if (s) openSessionSheet(s);
@@ -495,6 +568,7 @@ VIEWS.heute = () => {
   </div></div>
   <div class="today-grid" data-mode="${mode}">
     <div class="list-col">
+      ${eventsOn(k).length ? `<h2>Termine heute</h2><ul class="ev-list" id="today-events">${eventsOn(k).map(eventRow).join('')}</ul>` : ''}
       <h2>Aufgaben</h2>
       ${cats.length ? `<div class="filters" id="filters" role="group" aria-label="Nach Kategorie filtern">
         <button data-f="" class="${filter ? '' : 'on'}">Alle</button>
@@ -507,7 +581,7 @@ VIEWS.heute = () => {
     </div>
     <div class="log-col">
       <div class="card log-wrap">
-        <div class="log-head"><span class="label">Logbuch</span><button class="btn small ghost" id="add-time">${ICON.plus} Zeit nachtragen</button></div>
+        <div class="log-head"><span class="label">Logbuch</span><span class="spacer"></span><button class="btn small ghost" id="add-event">${ICON.plus} Termin</button><button class="btn small ghost" id="add-time">${ICON.plus} Zeit</button></div>
         <div class="log-scroll">${logbook(k)}</div>
       </div>
     </div>
@@ -555,6 +629,8 @@ VIEWS.heuteBind = () => {
     state.ui.filter = b.dataset.f; save(); render();
   });
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
+  $('#add-event').addEventListener('click', () => openEventSheet(null, { date: todayKey() }));
+  $('#today-events')?.addEventListener('click', e => { const li = e.target.closest('[data-ev]'); const x = li && state.events.find(y => y.id === li.dataset.ev); if (x) openEventSheet(x); });
 };
 
 let planScrolled = false;
@@ -569,6 +645,7 @@ VIEWS.plan = () => {
     const d = parseKey(k);
     return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
       <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
+      ${eventsOn(k).length ? `<ul class="ev-list compact">${eventsOn(k).map(eventRow).join('')}</ul>` : ''}
       <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
@@ -605,6 +682,7 @@ VIEWS.planBind = () => {
   board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
   $('#plan-today').onclick = () => scrollBoardToToday(true);
   enableBoardDrag(board);
+  board.addEventListener('click', e => { const li = e.target.closest('.ev-row[data-ev]'); const x = li && state.events.find(y => y.id === li.dataset.ev); if (x) openEventSheet(x); });
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
     f.addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); f.querySelector('input').focus(); });
@@ -844,7 +922,7 @@ VIEWS.kategorienBind = () => {
 
 // ---------------------------------------------------------------- Kalender (Wochenansicht)
 let calWeek = null; // Montag der angezeigten Woche
-const CAL_H0 = 6, CAL_H1 = 24, CAL_PX = 46;
+const CAL_H0 = 0, CAL_H1 = 24, CAL_PX = 46;
 function weekRangeLabel(w) {
   const a = parseKey(w), b = parseKey(addDays(w, 6));
   return a.getMonth() === b.getMonth()
@@ -876,23 +954,15 @@ VIEWS.kalender = () => {
   }).join('');
   const cols = days.map(k => {
     const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
-    const blocks = allSessions().filter(s => overlap(s, from, to) > 0).map(s => {
-      const task = taskById(s.taskId);
-      const st = Math.max(s.start, from), en = Math.min(sessionEnd(s), to);
-      const h = Math.max(10, (en - st) / 36e5 * px);
-      const c = questColor(task);
-      const title = esc(task ? task.title : 'Gelöschte Aufgabe');
-      return `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${from}" title="${title}" style="top:${(st - from) / 36e5 * px}px;height:${h}px;${c ? '--qc:' + c : ''}">
-        ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 34 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small>` : ''}</div>`;
-    }).join('');
-    return `<div class="cal-col ${k === t ? 'today' : ''}" style="height:${H * px}px">${lines}${blocks}</div>`;
+    return `<div class="cal-col ${k === t ? 'today' : ''}" data-day="${k}" style="height:${H * px}px">${lines}${dayBlocks(k, from, to, px, { compact: true })}</div>`;
   }).join('');
   return `
   <div class="page-head">
     <h1>Kalender</h1>
     ${weekNav(w, !calWeek || calWeek === startOfWeek(t))}
     <span class="spacer"></span>
-    <div class="total"><span class="big">${fmtHM(total)}</span><small>diese Woche</small></div>
+    <div class="total"><span class="big">${fmtHM(total)}</span><small>erfasst</small></div>
+    <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
   </div>
   <div class="card cal" id="cal">
     <div class="cal-grid">
@@ -911,6 +981,10 @@ VIEWS.kalenderBind = () => {
     render(); scrollCal();
   });
   bindLogbook($('#cal'));
+  $('#new-event').onclick = () => {
+    const w = calWeek || startOfWeek(t);
+    openEventSheet(null, { date: t >= w && t < addDays(w, 7) ? t : w });
+  };
   // Jetzt-Linie über alle Spalten, unter der Kopfzeile
   const w = calWeek || startOfWeek(t);
   if (t >= w && t < addDays(w, 7)) {
@@ -924,7 +998,7 @@ function scrollCal() {
   const cal = $('#cal');
   if (!cal) return;
   const h = new Date().getHours();
-  cal.scrollTop = Math.max(0, (Math.min(h, 20) - CAL_H0 - 2) * CAL_PX);
+  cal.scrollTop = Math.max(0, (h < 10 ? 7 : Math.min(h - 3, 15)) - CAL_H0) * CAL_PX;
   const col = cal.querySelector('.cal-col.today');
   if (col && cal.scrollWidth > cal.clientWidth) cal.scrollLeft = Math.max(0, col.offsetLeft - 48 - 20);
 }
@@ -1124,6 +1198,59 @@ function openSessionSheet(s) {
     };
     sheet.querySelector('#s-del').onclick = () => { state.sessions = state.sessions.filter(x => x !== s); save(); closeSheet(); };
     const open = sheet.querySelector('#s-task'); if (open) open.onclick = () => openTaskSheet(t);
+  });
+}
+
+function openEventSheet(ev, defaults = {}) {
+  const isNew = !ev;
+  const start = ev ? ev.start : (defaults.start || pad(Math.min(23, new Date().getHours() + 1)) + ':00');
+  const end = ev ? ev.end : addMinutes(start, 60);
+  const date = ev ? ev.date : (defaults.date || todayKey());
+  openSheet(`
+    <h3>${isNew ? 'Neuer Termin' : 'Termin'}</h3>
+    <form class="form" id="ev-form" autocomplete="off">
+      <label>Titel<input type="text" name="title" value="${esc(ev?.title)}" placeholder="z. B. Zahnarzt, Vorlesung, Training" required autofocus></label>
+      <label>Datum<input type="date" name="date" value="${date}" required></label>
+      <div class="two">
+        <label>Beginn<input type="time" name="start" value="${start}" step="300" required></label>
+        <label>Ende<input type="time" name="end" value="${end}" step="300" required></label>
+      </div>
+      <div class="field-like"><span>Kategorie</span>${catPicker(ev ? ev.questId : (state.ui.addQuest || ''), { id: 'ev-cat', cls: 'wide' })}</div>
+      <label>Notizen<textarea name="notes" placeholder="Ort, Details…">${esc(ev?.notes)}</textarea></label>
+      <div class="actions">
+        ${isNew ? '' : '<button type="button" class="btn ghost danger" id="ev-del">Löschen</button>'}
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="ev-cancel">Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>`, sheet => {
+    const f = sheet.querySelector('#ev-form');
+    // Beginn verschieben -> Ende behält die Dauer
+    let dur = (() => { const [a, b] = [start, end].map(x => x.split(':').map(Number)).map(([h, m]) => h * 60 + m); return Math.max(15, b - a); })();
+    f.elements.start.addEventListener('change', () => { if (f.elements.start.value) f.elements.end.value = addMinutes(f.elements.start.value, dur); });
+    f.elements.end.addEventListener('change', () => {
+      const [a, b] = [f.elements.start.value, f.elements.end.value].map(x => x.split(':').map(Number)).map(([h, m]) => h * 60 + m);
+      if (b > a) dur = b - a;
+    });
+    f.onsubmit = e => {
+      e.preventDefault();
+      const title = f.elements.title.value.trim();
+      if (!title) return;
+      let st = f.elements.start.value, en = f.elements.end.value;
+      if (en <= st) en = addMinutes(st, 30);
+      const data = { title, date: f.elements.date.value || date, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: f.elements.notes.value };
+      if (isNew) state.events.push({ id: uid(), ...data });
+      else Object.assign(ev, data);
+      save(); closeSheet();
+      toast(isNew ? 'Termin eingetragen' : 'Termin gespeichert');
+    };
+    sheet.querySelector('#ev-cancel').onclick = closeSheet;
+    const del = sheet.querySelector('#ev-del');
+    if (del) del.onclick = () => {
+      const idx = state.events.indexOf(ev);
+      state.events.splice(idx, 1); save(); closeSheet();
+      toast('Termin gelöscht', 'Rückgängig', () => { state.events.splice(idx, 0, ev); save(); render(); });
+    };
   });
 }
 
