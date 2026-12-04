@@ -890,3 +890,11 @@ html[data-standalone] main { padding-bottom: calc(var(--tabbar-h) + env(safe-are
   body[data-route="kalender"] .mcal-allday { padding: 0 14px 8px; }
 }
 .diag { font-size: 11px; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 0; user-select: text; -webkit-user-select: text; }
+
+/* Kalender auf dem Handy: Seite ist so hoch wie der ganze Bildschirm (wie die anderen Ansichten),
+   die Zeitleiste läuft bis hinter die Menüleiste – sonst setzt iOS die Leiste zu hoch. */
+@media (max-width: 699px) {
+  body[data-route="kalender"] main,
+  html[data-standalone] body[data-route="kalender"] main { height: 100vh; height: 100lvh; padding-bottom: 0; }
+  body[data-route="kalender"] .cal.narrow { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+}
