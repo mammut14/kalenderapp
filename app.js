@@ -318,7 +318,6 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 
 // ---------------------------------------------------------------- Rendern
 let rendered = '';
-let modeSlide = 0; // Richtung beim Wechsel der Ansicht per Wischen
 function render() {
   rollOver();
   applyTheme();
@@ -339,8 +338,6 @@ function render() {
 
   closeCatMenu();
   view.innerHTML = VIEWS[r]();
-  if (modeSlide && rendered !== r) { view.classList.remove('mode-next', 'mode-prev'); void view.offsetWidth; view.classList.add(modeSlide > 0 ? 'mode-next' : 'mode-prev'); }
-  modeSlide = 0;
   if (VIEWS[r + 'Bind']) VIEWS[r + 'Bind']();
 
   if (rendered === r) {
@@ -2773,33 +2770,63 @@ if (state.pomo) tickerOn();
 (function modeSwipe() {
   const EDGE = 28;
   let s = null;
+  const view = () => $('#view');
+  const ids = () => ROUTES.map(x => x.id);
+  const neighbour = dir => { const l = ids(), i = l.indexOf(route()) + dir; return i >= 0 && i < l.length ? l[i] : null; };
+  const setX = (x, anim) => {
+    const v = view();
+    v.style.transition = anim ? 'transform .26s cubic-bezier(.22,.8,.3,1), opacity .26s' : 'none';
+    v.style.transform = x ? `translateX(${x}px)` : '';
+    v.style.opacity = x ? String(Math.max(.35, 1 - Math.abs(x) / innerWidth * .6)) : '';
+  };
   document.addEventListener('touchstart', e => {
     s = null;
     if (!isNarrowNow() || e.touches.length !== 1 || !$('#sheet').hidden) return;
     const tch = e.touches[0], el = e.target;
-    if (el.closest('input, textarea, select, .catmenu, .filters, .mcal-week')) return;
+    if (el.closest('input, textarea, select, .catmenu, .filters, .mcal-week, .scroll-ind')) return;
     const onBar = !!el.closest('.tabbar');
     const atEdge = tch.clientX < EDGE || tch.clientX > innerWidth - EDGE;
     const r = route();
-    // Bereiche, die selbst seitlich wischen: nur über Leiste oder Rand die Ansicht wechseln
     const contentSwipe = (r === 'kalender' && el.closest('#cal')) || (r === 'plan' && el.closest('.board'));
     if (contentSwipe && !onBar && !atEdge) return;
-    s = { x: tch.clientX, y: tch.clientY, t: Date.now(), edge: atEdge && contentSwipe };
+    s = { x: tch.clientX, y: tch.clientY, t: Date.now(), edge: atEdge && contentSwipe, mode: null, dx: 0, vx: 0, lx: tch.clientX, lt: Date.now() };
   }, { passive: true, capture: true });
-  // Am Rand im Kalender/Plan das Wischen des Inhalts unterdrücken
-  document.addEventListener('touchmove', e => { if (s && s.edge) e.stopPropagation(); }, { passive: true, capture: true });
-  document.addEventListener('touchend', e => {
+  document.addEventListener('touchmove', e => {
+    if (!s) return;
+    if (s.edge) e.stopPropagation(); // am Rand gehört die Geste dem Ansichtswechsel, nicht dem Inhalt
+    if (document.body.classList.contains('dragging') || document.body.classList.contains('ev-dragging')) { s = null; setX(0, true); return; }
+    const tch = e.touches[0], dx = tch.clientX - s.x, dy = tch.clientY - s.y;
+    if (!s.mode) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      s.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (s.mode === 'y') { s = null; return; }
+    }
+    e.preventDefault();
+    const now = Date.now(); s.vx = (tch.clientX - s.lx) / Math.max(1, now - s.lt); s.lx = tch.clientX; s.lt = now;
+    // Am Anfang/Ende der Reihe nur leicht nachgeben
+    s.dx = neighbour(dx < 0 ? 1 : -1) ? dx : dx * .25;
+    setX(s.dx, false);
+  }, { passive: false, capture: true });
+  const end = () => {
     if (!s) return;
     const st = s; s = null;
-    if (document.body.classList.contains('dragging') || document.body.classList.contains('ev-dragging')) return;
-    const tch = e.changedTouches[0], dx = tch.clientX - st.x, dy = tch.clientY - st.y;
-    if (Date.now() - st.t > 700 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-    const ids = ROUTES.map(x => x.id), i = ids.indexOf(route());
-    const j = i + (dx < 0 ? 1 : -1);
-    if (j < 0 || j >= ids.length) return;
-    modeSlide = dx < 0 ? 1 : -1;
-    go('#' + ids[j]);
-  }, { passive: true, capture: true });
+    if (st.mode !== 'x') return;
+    const dir = st.dx < 0 ? 1 : -1, next = neighbour(dir);
+    const commit = next && (Math.abs(st.dx) > innerWidth * .28 || Math.abs(st.vx) > .45);
+    if (!commit) { setX(0, true); return; }
+    // alte Ansicht gleitet hinaus …
+    setX(-dir * innerWidth, true);
+    setTimeout(() => {
+      go('#' + next);
+      // … neue Ansicht gleitet von der anderen Seite herein
+      const v = view();
+      v.style.transition = 'none'; v.style.transform = `translateX(${dir * innerWidth * .45}px)`; v.style.opacity = '.35';
+      void v.offsetWidth;
+      setX(0, true);
+    }, 200);
+  };
+  document.addEventListener('touchend', end, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { if (s) { s = null; setX(0, true); } }, { passive: true, capture: true });
 })();
 // iPhone-App vom Home-Bildschirm: markieren (für die Abstände unten) und den bekannten iOS-Fehler beheben,
 // bei dem die Seite nach dem Schließen der Tastatur zu kurz bleibt (schwarzer Streifen unten).
