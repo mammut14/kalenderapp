@@ -9,9 +9,11 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 
 - **Heute** – Aufgabenliste mit Filter nach Kategorie, Done-Liste. Daneben das **Logbuch**: keine
   Zeitblöcke, sondern die tatsächlich gearbeitete Zeit. Stunden heute und diese Woche.
-- **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „Später“. Aufgaben per Ziehen
+- **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „To-Do-Liste“. Aufgaben per Ziehen
   in einen anderen Tag verschieben (iPhone: lange drücken, dann ziehen). Reihenfolge per Ziehen oder ▲▼,
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
+- **To-Do-Liste** – nicht dringende Aufgaben ohne festen Tag (in „Heute“ und als Spalte im Plan). Play macht
+  daraus die erste Aufgabe für heute (Kategorie „To-Do's“) und startet den Timer; erledigt verschwindet sie von der Liste.
 - **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt; Start und Ende jeweils mit Datum und
   Uhrzeit, also auch über mehrere Tage) als volle Blöcke und die
   tatsächlich gearbeitete Zeit schraffiert. Auf eine freie Uhrzeit tippen oder „+ Termin“ legt einen Termin an.

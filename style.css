@@ -638,3 +638,7 @@ body.dragging .board { scroll-snap-type: none; }
 .pomo-pop b { font-size: 15px; font-weight: 600; }
 .pomo-pop span { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pomo-pop button { border: 1px solid var(--line-2); background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 14px; font-weight: 500; }
+
+/* To-Do-Liste */
+.t-badge { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 99px; padding: 1px 7px; flex: none; }
+.todo-fold .add-task { margin-bottom: 2px; }

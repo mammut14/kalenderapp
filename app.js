@@ -353,7 +353,32 @@ setInterval(tick, 1000);
 // ---------------------------------------------------------------- Bausteine
 function chip(q) { return q ? `<span class="chip"><i class="c" style="background:${q.color}"></i>${esc(q.name)}</span>` : ''; }
 
-function taskItem(t, { reorder = false } = {}) {
+// ---------------------------------------------------------------- To-Do-Liste
+// To-Dos sind Aufgaben ohne Tag. Play macht daraus eine Aufgabe für heute (ganz oben, Kategorie „To-Do's“).
+const TODO_CAT_NAME = "To-Do's";
+function ensureTodoCat() {
+  let q = state.quests.find(x => x.system === 'todo') || state.quests.find(x => x.name.toLowerCase().replace(/[’'`´]/g, '') === 'to-dos');
+  if (!q) { q = { id: uid(), name: TODO_CAT_NAME, color: '#8a8f9c', archived: false, system: 'todo' }; state.quests.push(q); }
+  if (q.archived) q.archived = false;
+  q.system = 'todo';
+  return q;
+}
+function activateTodo(t) {
+  const k = todayKey();
+  if (!t.questId || !questById(t.questId)) t.questId = ensureTodoCat().id;
+  t.date = k; t.fromTodo = true;
+  t.order = nextOrder(k, 'top');
+  startTimer(t.id);
+  save();
+  toast('„' + t.title + '“ ist jetzt deine erste Aufgabe für heute');
+}
+// Offene To-Dos plus bereits aktivierte (bis sie erledigt sind)
+function todoList() {
+  const active = state.tasks.filter(t => t.fromTodo && !t.done && t.date).sort((a, b) => a.order - b.order);
+  return [...active, ...backlog()];
+}
+
+function taskItem(t, { reorder = false, badge = '' } = {}) {
   const q = t.questId && questById(t.questId);
   const running = state.running && state.running.taskId === t.id;
   const est = t.estimate && !trackedMs(t.id) ? `<span class="est">≈ ${fmtHM(t.estimate * 60000)}</span>` : '';
@@ -362,8 +387,8 @@ function taskItem(t, { reorder = false } = {}) {
     <div class="t-row">
       <button class="check" data-act="done" aria-label="${t.done ? 'Als offen markieren' : 'Erledigt'}">${ICON.check}</button>
       ${chip(q)}
-      <span class="tracked" data-tracked="${t.id}"></span>${est}
-      ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
+      ${badge ? `<span class="t-badge">${badge}</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
+      ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${!t.date ? 'Als Aufgabe für heute starten' : running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
       ${t.notes ? ICON.note : ''}
       ${reorder && !t.done ? `<div class="reorder"><button data-act="up" aria-label="Nach oben">▲</button><button data-act="down" aria-label="Nach unten">▼</button></div>` : ''}
     </div>
@@ -371,6 +396,9 @@ function taskItem(t, { reorder = false } = {}) {
 }
 
 function bindTaskActions(root) {
+  // #view bleibt beim Neuzeichnen bestehen: Klick-Handler nur einmal anhängen (sonst würde jeder Klick mehrfach ausgeführt)
+  if (root.__taskActions) return;
+  root.__taskActions = true;
   root.addEventListener('click', e => {
     const btn = e.target.closest('[data-act]');
     const li = e.target.closest('.task');
@@ -383,7 +411,7 @@ function bindTaskActions(root) {
       setDone(t, willBeDone);
       if (willBeDone) { btn.classList.add('pop'); setTimeout(render, 260); toast('Erledigt ✓', 'Rückgängig', () => { setDone(t, false); render(); }); }
       else render();
-    } else if (act === 'timer') { toggleTimer(t.id); render(); }
+    } else if (act === 'timer') { if (!t.date) activateTodo(t); else toggleTimer(t.id); render(); }
     else if (act === 'edit') openTaskSheet(t);
     else if (act === 'up') { moveInList(t, -1); render(); }
     else if (act === 'down') { moveInList(t, 1); render(); }
@@ -744,6 +772,11 @@ VIEWS.heute = () => {
       </div>` : ''}
       ${addForm(filter)}
       <ul class="tasks">${shown.map(t => taskItem(t, { reorder: true })).join('') || `<li class="empty">${filter ? 'Keine offenen Aufgaben in dieser Kategorie.' : 'Was steht heute an?'}</li>`}</ul>
+      <details class="fold todo-fold" id="fold-todo" ${state.ui.todoOpen === false ? '' : 'open'}>
+        <summary><h2>To-Do-Liste · ${backlog().length}</h2></summary>
+        <form class="add-task" id="todo-add" autocomplete="off"><input placeholder="Zur To-Do-Liste hinzufügen…" enterkeyhint="done" aria-label="Neues To-Do"></form>
+        <ul class="tasks">${todoList().map(x => taskItem(x, { reorder: !x.date, badge: x.date ? 'aktiv' : '' })).join('') || '<li class="empty">Nichts auf der Liste. Hier landet alles, was nicht dringend ist.</li>'}</ul>
+      </details>
       <h2>Erledigt · ${done.length}</h2>
       <ul class="tasks">${done.map(t => taskItem(t)).join('') || '<li class="empty">Hier sammelt sich, was du heute geschafft hast.</li>'}</ul>
     </div>
@@ -797,6 +830,12 @@ VIEWS.heuteBind = () => {
     state.ui.filter = b.dataset.f; save(); render();
   });
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
+  $('#fold-todo').addEventListener('toggle', e => { state.ui.todoOpen = e.target.open; save(); });
+  $('#todo-add').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = e.target.querySelector('input');
+    if (addTask(input.value, { date: null, pos: 'bottom' })) { render(); $('#todo-add input')?.focus(); }
+  });
   $('#add-event').addEventListener('click', () => openEventSheet(null, { date: todayKey() }));
   $('#today-events')?.addEventListener('click', e => openEventFromEl(e.target.closest('[data-ev]')));
 };
@@ -829,8 +868,8 @@ VIEWS.plan = () => {
   </div>
   <div class="board" id="board">${days.map(col).join('')}
     <section class="board-col" data-day="">
-      <div class="col-head"><b>Später</b><small>${bl.length || ''}</small></div>
-      <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Für später notieren…" enterkeyhint="done" aria-label="Aufgabe für später">${catPicker(state.ui.addQuest)}${posButtons()}</form>
+      <div class="col-head"><b>To-Do-Liste</b><small>${bl.length || ''}</small></div>
+      <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Zur To-Do-Liste hinzufügen…" enterkeyhint="done" aria-label="Neues To-Do">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${bl.map(x => taskItem(x, { reorder: true })).join('')}</ul>
     </section>
   </div>`;
@@ -952,7 +991,7 @@ function enableBoardDrag(board) {
     const moved = task.date !== day;
     task.date = day; task.order = order;
     save(); render();
-    if (moved) toast('Verschoben auf ' + (day ? relDay(day) + ', ' + shortDate(day) : 'Später'));
+    if (moved) toast(day ? 'Verschoben auf ' + relDay(day) + ', ' + shortDate(day) : 'Auf die To-Do-Liste verschoben');
   }
 
   // --- Maus / Stift
@@ -1001,7 +1040,9 @@ function enableBoardDrag(board) {
 
   // Nach dem Ablegen keinen Klick auslösen (sonst öffnet sich der Bearbeiten-Dialog)
   board.addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
-  document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape' && drag) end(true); });
+  window.__boardEsc && document.removeEventListener('keydown', window.__boardEsc);
+  window.__boardEsc = e => { if (e.key === 'Escape' && drag) end(true); };
+  document.addEventListener('keydown', window.__boardEsc);
 }
 
 // ---------------------------------------------------------------- Pomodoro (Fokus/Pause im Wechsel)
@@ -1461,7 +1502,7 @@ function openTaskSheet(t) {
         <label>Tag<input type="date" name="date" value="${t.date || ''}"></label>
         <label>Geschätzt (Min.)<input type="number" name="estimate" min="0" step="5" inputmode="numeric" value="${t.estimate || ''}"></label>
       </div>
-      <label class="check-row"><input type="checkbox" name="later" ${t.date ? '' : 'checked'}> Kein fester Tag („Später“)</label>
+      <label class="check-row"><input type="checkbox" name="later" ${t.date ? '' : 'checked'}> Auf die To-Do-Liste (kein fester Tag)</label>
       <label>Notizen<textarea name="notes" placeholder="Details, Links, nächste Schritte…">${esc(t.notes)}</textarea></label>
       <div>
         <div class="row" style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Erfasste Zeit: ${total ? fmtDur(total) : '–'}</div>
