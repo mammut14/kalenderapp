@@ -367,7 +367,8 @@ details.fold[open] > summary h2::after { transform: rotate(90deg); }
 .qbar .bar { height: 6px; }
 .qbar .h { color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 13px; }
 .weeks-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.weeks-chart svg { width: 100%; height: 200px; display: block; overflow: visible; margin-top: 12px; }
+.weeks-chart { margin-top: 12px; }
+.weeks-chart svg { display: block; overflow: visible; }
 .weeks-chart text { fill: var(--text-3); font-size: 11px; }
 .weeks-avg { text-align: right; }
 .weeks-avg .l { font-size: 11px; color: var(--text-3); display: inline-flex; align-items: center; gap: 6px; }

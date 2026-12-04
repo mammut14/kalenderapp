@@ -1688,19 +1688,7 @@ VIEWS.rueckblick = () => {
   const weeks = [...Array(8)].map((_, i) => addDays(w, (i - 7) * 7)).map(ws => ({ ws, ms: rangeMs(ws, addDays(ws, 7)) }));
   const avgOf = i => { const sl = weeks.slice(Math.max(0, i - 3), i + 1); return sl.reduce((a, x) => a + x.ms, 0) / sl.length; };
   const avg4 = avgOf(7);
-  const W = 700, Hc = 170, padB = 22, maxW = Math.max(36e5, ...weeks.map(x => x.ms), ...weeks.map((_, i) => avgOf(i))) * 1.08;
-  const bw = W / weeks.length;
-  const y = ms => Hc - padB - ms / maxW * (Hc - padB - 8);
-  const bars = weeks.map((x, i) => {
-    const h = Hc - padB - y(x.ms);
-    const cur = i === weeks.length - 1;
-    return `<rect x="${i * bw + bw * 0.3}" y="${y(x.ms)}" width="${bw * 0.4}" height="${Math.max(0, h)}" rx="3" fill="${cur ? 'var(--accent)' : 'var(--teal)'}" opacity="${cur ? 1 : .85}"><title>KW ${isoWeek(x.ws).week}: ${fmtHM(x.ms)}</title></rect>
-      <text x="${i * bw + bw / 2}" y="${Hc - 4}" text-anchor="middle">KW ${isoWeek(x.ws).week}</text>`;
-  }).join('');
-  const pts = weeks.map((_, i) => [i * bw + bw / 2, y(avgOf(i))]);
-  const line = `<polyline points="${pts.slice(0, -1).map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--text)" stroke-width="1.5"/>
-    <line x1="${pts[6][0]}" y1="${pts[6][1]}" x2="${pts[7][0]}" y2="${pts[7][1]}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="3 4"/>
-    ${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--bg)" stroke="var(--text)" stroke-width="1.5"/>`).join('')}`;
+  weeksData = weeks.map((x, i) => ({ ws: x.ws, ms: x.ms, avg: avgOf(i) }));
   const rev = state.reviews[iw.key] || {};
 
   return `
@@ -1725,7 +1713,7 @@ VIEWS.rueckblick = () => {
   <div class="card panel" style="margin-top:16px">
     <div class="weeks-head"><div class="label">Stunden · letzte Wochen</div>
       <div class="weeks-avg"><div class="l">Schnitt 4 Wochen</div><div class="v">${fmtHM(avg4)}<small> /Woche</small></div></div></div>
-    <div class="weeks-chart"><svg viewBox="0 0 ${W} ${Hc}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${Hc - padB}" y2="${Hc - padB}" stroke="var(--line)"/>${bars}${line}</svg></div>
+    <div class="weeks-chart" id="weeks-chart"></div>
   </div>
   <h2>Reflexion</h2>
   <div class="card reflect">
@@ -1737,7 +1725,30 @@ VIEWS.rueckblick = () => {
   <h2>Erledigt diese Woche · ${doneTasks.length}</h2>
   <div class="card"><ul class="done-list">${doneTasks.map(x => { const q = questById(x.questId); return `<li><span class="ok">✓</span><span style="flex:1">${esc(x.title)}</span>${q ? `<i class="c" style="background:${q.color}"></i>` : ''}<span class="muted">${WD[new Date(x.doneAt).getDay()]}</span></li>`; }).join('') || '<li class="muted">Noch nichts erledigt in dieser Woche.</li>'}</ul></div>`;
 };
+// Diagramm „letzte Wochen“ in seiner echten Pixelbreite zeichnen (nicht gestreckt)
+let weeksData = [];
+function drawWeeksChart() {
+  const box = $('#weeks-chart'); if (!box || !weeksData.length) return;
+  const W = Math.max(240, box.clientWidth), Hc = 190, padB = 24, padT = 10;
+  const maxV = Math.max(36e5, ...weeksData.map(x => Math.max(x.ms, x.avg))) * 1.08;
+  const n = weeksData.length, bw = W / n, barW = Math.min(44, bw * 0.45);
+  const y = ms => Hc - padB - ms / maxV * (Hc - padB - padT);
+  const r1 = v => Math.round(v * 10) / 10;
+  const bars = weeksData.map((x, i) => {
+    const cur = i === n - 1, cx = i * bw + bw / 2, top = y(x.ms);
+    return `<rect x="${r1(cx - barW / 2)}" y="${r1(top)}" width="${r1(barW)}" height="${r1(Math.max(0, Hc - padB - top))}" rx="3" fill="${cur ? 'var(--accent)' : 'var(--teal)'}" opacity="${cur ? 1 : .85}"><title>KW ${isoWeek(x.ws).week}: ${fmtHM(x.ms)}</title></rect>
+      <text x="${r1(cx)}" y="${Hc - 6}" text-anchor="middle">KW ${isoWeek(x.ws).week}</text>`;
+  }).join('');
+  const pts = weeksData.map((x, i) => [r1(i * bw + bw / 2), r1(y(x.avg))]);
+  const line = `<polyline points="${pts.slice(0, -1).map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--text)" stroke-width="1.5" stroke-linejoin="round"/>
+    <line x1="${pts[n - 2][0]}" y1="${pts[n - 2][1]}" x2="${pts[n - 1][0]}" y2="${pts[n - 1][1]}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="3 4"/>
+    ${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--surface)" stroke="var(--text)" stroke-width="1.5"/>`).join('')}`;
+  box.innerHTML = `<svg width="${W}" height="${Hc}" style="width:${W}px;height:${Hc}px" viewBox="0 0 ${W} ${Hc}"><line x1="0" x2="${W}" y1="${Hc - padB}" y2="${Hc - padB}" stroke="var(--line)"/>${bars}${line}</svg>`;
+}
+window.addEventListener('resize', () => { if (route() === 'rueckblick') drawWeeksChart(); });
+
 VIEWS.rueckblickBind = () => {
+  drawWeeksChart();
   const w = reviewWeek || startOfWeek(todayKey());
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
     const dir = +b.dataset.wk;
