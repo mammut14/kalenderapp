@@ -2654,27 +2654,101 @@ if (state.pomo) tickerOn();
   const THUMB = 44;
   const ind = document.createElement('div');
   ind.className = 'scroll-ind';
+  ind.innerHTML = '<i></i>';
   document.body.appendChild(ind);
-  let hideT = 0;
-  const update = target => {
-    const isPage = target === document || target === document.documentElement || target === document.body;
-    const el = isPage ? document.scrollingElement : target;
-    if (!el || el.scrollHeight - el.clientHeight < 4) return;
-    if (!isPage && getComputedStyle(el).overflowY === 'visible') return;
-    // sichtbarer Bereich: zwischen Kopfzeile(n) und Menüleiste
-    let top = isPage ? 0 : el.getBoundingClientRect().top, bottom = isPage ? innerHeight : el.getBoundingClientRect().bottom;
-    const right = isPage ? innerWidth : el.getBoundingClientRect().right;
+  let hideT = 0, cur = null, drag = null, hover = false;
+  const pageEl = () => document.scrollingElement;
+  // Sichtbarer Bereich eines Scrollbereichs: zwischen Kopfzeile(n) und Menüleiste
+  const geom = (el, isPage) => {
+    const r = isPage ? { top: 0, bottom: innerHeight, right: innerWidth } : el.getBoundingClientRect();
+    let top = r.top, bottom = r.bottom;
     const tb = $('.topbar'); if (tb && getComputedStyle(tb).display !== 'none') top = Math.max(top, tb.getBoundingClientRect().bottom);
-    const mh = $('.mcal-glass'); if (mh && el.id === 'cal') top = Math.max(top, $('.mcal-head').getBoundingClientRect().bottom);
+    if (el.id === 'cal' && $('.mcal-head')) top = Math.max(top, $('.mcal-head').getBoundingClientRect().bottom);
     const bar = $('.tabbar'); if (bar && getComputedStyle(bar).display !== 'none') bottom = Math.min(bottom, bar.getBoundingClientRect().top);
-    const track = bottom - top - 8;
-    if (track < THUMB + 10) return;
-    const ratio = el.scrollTop / (el.scrollHeight - el.clientHeight);
-    ind.style.transform = `translate(${right - 7}px, ${top + 4 + ratio * (track - THUMB)}px)`;
-    ind.classList.add('show');
-    clearTimeout(hideT); hideT = setTimeout(() => ind.classList.remove('show'), 900);
+    return { top: top + 4, track: bottom - top - 8, right: r.right };
   };
-  document.addEventListener('scroll', e => update(e.target), { passive: true, capture: true });
+  const scrollable = el => el && el.scrollHeight - el.clientHeight > 4;
+  const show = (el, isPage) => {
+    if (!scrollable(el)) return;
+    const g = geom(el, isPage);
+    if (g.track < THUMB + 10) return;
+    cur = { el, isPage, g };
+    const ratio = el.scrollTop / (el.scrollHeight - el.clientHeight);
+    ind.style.transform = `translate(${g.right - 16}px, ${g.top + ratio * (g.track - THUMB)}px)`;
+    ind.classList.add('show');
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { if (!drag && !hover) ind.classList.remove('show'); }, 1500);
+  };
+  const fromTarget = t => {
+    const isPage = t === document || t === document.documentElement || t === document.body;
+    if (isPage) return [pageEl(), true];
+    if (getComputedStyle(t).overflowY === 'visible' || getComputedStyle(t).overflowY === 'hidden') return [null];
+    return [t, false];
+  };
+  document.addEventListener('scroll', e => { const [el, isPage] = fromTarget(e.target); if (el) show(el, isPage); }, { passive: true, capture: true });
+
+  // Ziehen (Maus oder Finger)
+  ind.addEventListener('pointerdown', e => {
+    if (!cur) return;
+    e.preventDefault(); e.stopPropagation();
+    ind.setPointerCapture(e.pointerId);
+    const el = cur.el;
+    drag = { y: e.clientY, ratio: el.scrollTop / (el.scrollHeight - el.clientHeight) };
+    ind.classList.add('drag');
+  });
+  ind.addEventListener('pointermove', e => {
+    if (!drag || !cur) return;
+    e.preventDefault();
+    const el = cur.el, span = Math.max(1, cur.g.track - THUMB);
+    const ratio = Math.min(1, Math.max(0, drag.ratio + (e.clientY - drag.y) / span));
+    el.scrollTop = ratio * (el.scrollHeight - el.clientHeight);
+    show(el, cur.isPage);
+  });
+  const end = () => { if (!drag) return; drag = null; ind.classList.remove('drag'); show(cur.el, cur.isPage); };
+  ind.addEventListener('pointerup', end);
+  ind.addEventListener('pointercancel', end);
+  ind.addEventListener('pointerenter', () => { hover = true; clearTimeout(hideT); });
+  ind.addEventListener('pointerleave', () => { hover = false; if (cur && !drag) show(cur.el, cur.isPage); });
+
+  // Klick/Ziehen am rechten Rand eines Scrollbereichs (auch wenn der Strich gerade ausgeblendet ist):
+  // springt an die Stelle und lässt sich weiterziehen – wie eine normale Scrollleiste.
+  const edgeTarget = (x, y) => {
+    if (innerWidth - x < 18 && scrollable(pageEl())) return [pageEl(), true];
+    let el = document.elementFromPoint(x, y);
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && scrollable(el)) return el.getBoundingClientRect().right - x < 18 ? [el, false] : [null];
+      el = el.parentElement;
+    }
+    return [null];
+  };
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('.scroll-ind')) return;
+    const [el, isPage] = edgeTarget(e.clientX, e.clientY);
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const g = geom(el, isPage), span = Math.max(1, g.track - THUMB);
+    const setFrom = y => { el.scrollTop = Math.min(1, Math.max(0, (y - g.top - THUMB / 2) / span)) * (el.scrollHeight - el.clientHeight); show(el, isPage); };
+    drag = { y: e.clientY }; ind.classList.add('drag'); setFrom(e.clientY);
+    const mv = ev => { ev.preventDefault(); setFrom(ev.clientY); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); drag = null; ind.classList.remove('drag'); show(el, isPage); evDragJustEnded = true; setTimeout(() => { evDragJustEnded = false; }, 0); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }, true);
+  // Am Laptop: Strich erscheint, wenn die Maus an den rechten Rand eines Scrollbereichs fährt
+  let lastMove = 0;
+  document.addEventListener('mousemove', e => {
+    const now = Date.now(); if (now - lastMove < 80 || drag) return; lastMove = now;
+    if (innerWidth - e.clientX < 22) { show(pageEl(), true); return; }
+    let el = document.elementFromPoint(e.clientX, e.clientY);
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && scrollable(el)) {
+        if (el.getBoundingClientRect().right - e.clientX < 22) show(el, false);
+        return;
+      }
+      el = el.parentElement;
+    }
+  }, { passive: true });
 })();
 // ---------------------------------------------------------------- iPhone: Ansichten per seitlichem Wischen wechseln
 // Überall wechselt ein Wisch nach links/rechts zur nächsten/vorherigen Ansicht.

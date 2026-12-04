@@ -909,8 +909,12 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 * { scrollbar-width: none; }
 ::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .scroll-ind {
-  position: fixed; left: 0; top: 0; z-index: 95; width: 4px; height: 44px; border-radius: 99px; pointer-events: none;
-  background: color-mix(in srgb, var(--text-2) 70%, transparent); opacity: 0; transition: opacity .25s;
+  position: fixed; left: 0; top: 0; z-index: 95; width: 16px; height: 44px; pointer-events: none;
+  display: flex; justify-content: flex-end; padding-right: 3px; opacity: 0; transition: opacity .25s; touch-action: none; cursor: grab;
 }
-.scroll-ind.show { opacity: 1; }
+.scroll-ind i { display: block; width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--text-2) 70%, transparent); transition: width .15s, background .15s; }
+.scroll-ind.show { opacity: 1; pointer-events: auto; }
+.scroll-ind:hover i, .scroll-ind.drag i { width: 7px; background: var(--text-2); }
+.scroll-ind.drag { cursor: grabbing; }
+@media (pointer: coarse) { .scroll-ind { width: 28px; } .scroll-ind i { width: 5px; } }
 .board { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent; } /* waagerecht am Laptop weiter sichtbar */
