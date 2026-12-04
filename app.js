@@ -2565,6 +2565,19 @@ let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
 if (state.pomo) tickerOn();
+// iPhone-App vom Home-Bildschirm: markieren (für die Abstände unten) und den bekannten iOS-Fehler beheben,
+// bei dem die Seite nach dem Schließen der Tastatur zu kurz bleibt (schwarzer Streifen unten).
+const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+if (isStandalone) document.documentElement.dataset.standalone = '1';
+let maxVH = window.innerHeight;
+window.addEventListener('resize', () => { maxVH = Math.max(maxVH, window.innerHeight); });
+function healViewport() {
+  if (!isStandalone || maxVH - window.innerHeight <= 4) return;
+  const el = document.body, sc = window.scrollY;
+  el.style.display = 'none'; void el.offsetHeight; el.style.display = '';
+  window.scrollTo(0, sc);
+}
+document.addEventListener('focusout', e => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) setTimeout(healViewport, 140); });
 // Synchronisation: beim Start, alle 30 Sekunden, beim Zurückkehren in die App und beim Verlassen
 const pendingLink = parseSyncLink(location.hash);
 if (pendingLink) { history.replaceState(null, '', location.pathname + '#heute'); setTimeout(() => openSettings(pendingLink), 300); }
