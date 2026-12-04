@@ -2647,6 +2647,35 @@ let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
 if (state.pomo) tickerOn();
+// ---------------------------------------------------------------- Kurzer Scroll-Strich (statt der langen Scrollleisten)
+// Ein dünner Strich fester Länge zeigt die Position an. Er läuft nur im sichtbaren Bereich
+// zwischen Kopfzeile und Menüleiste und blendet sich kurz nach dem Scrollen wieder aus.
+(function scrollIndicator() {
+  const THUMB = 44;
+  const ind = document.createElement('div');
+  ind.className = 'scroll-ind';
+  document.body.appendChild(ind);
+  let hideT = 0;
+  const update = target => {
+    const isPage = target === document || target === document.documentElement || target === document.body;
+    const el = isPage ? document.scrollingElement : target;
+    if (!el || el.scrollHeight - el.clientHeight < 4) return;
+    if (!isPage && getComputedStyle(el).overflowY === 'visible') return;
+    // sichtbarer Bereich: zwischen Kopfzeile(n) und Menüleiste
+    let top = isPage ? 0 : el.getBoundingClientRect().top, bottom = isPage ? innerHeight : el.getBoundingClientRect().bottom;
+    const right = isPage ? innerWidth : el.getBoundingClientRect().right;
+    const tb = $('.topbar'); if (tb && getComputedStyle(tb).display !== 'none') top = Math.max(top, tb.getBoundingClientRect().bottom);
+    const mh = $('.mcal-glass'); if (mh && el.id === 'cal') top = Math.max(top, $('.mcal-head').getBoundingClientRect().bottom);
+    const bar = $('.tabbar'); if (bar && getComputedStyle(bar).display !== 'none') bottom = Math.min(bottom, bar.getBoundingClientRect().top);
+    const track = bottom - top - 8;
+    if (track < THUMB + 10) return;
+    const ratio = el.scrollTop / (el.scrollHeight - el.clientHeight);
+    ind.style.transform = `translate(${right - 7}px, ${top + 4 + ratio * (track - THUMB)}px)`;
+    ind.classList.add('show');
+    clearTimeout(hideT); hideT = setTimeout(() => ind.classList.remove('show'), 900);
+  };
+  document.addEventListener('scroll', e => update(e.target), { passive: true, capture: true });
+})();
 // ---------------------------------------------------------------- iPhone: Ansichten per seitlichem Wischen wechseln
 // Überall wechselt ein Wisch nach links/rechts zur nächsten/vorherigen Ansicht.
 // Im Kalender (und auf dem Wochen-Board im Plan) gehört das Wischen in der Mitte dem Inhalt (Tag bzw. Spalten) –

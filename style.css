@@ -905,15 +905,12 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 @keyframes mode-next { from { transform: translateX(36px); opacity: .25; } }
 @keyframes mode-prev { from { transform: translateX(-36px); opacity: .25; } }
 
-/* Einheitliche, schmale Scrollleisten in allen Ansichten */
-/* Chrome/Edge/Safari nutzen die ::-webkit-Regeln (nur wenn scrollbar-width/-color NICHT gesetzt sind), Firefox die Standard-Eigenschaften */
-@supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent; } }
-.board { scrollbar-width: auto; }
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 55%, transparent); border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
-::-webkit-scrollbar-corner { background: transparent; }
-@supports (-moz-appearance: none) { .board { scrollbar-width: thin; } }
-.filters { scrollbar-width: none; }
-.filters::-webkit-scrollbar { display: none; }
+/* Eigene Scrollleisten ausblenden – stattdessen zeigt ein kurzer Strich die Position (siehe .scroll-ind) */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.scroll-ind {
+  position: fixed; left: 0; top: 0; z-index: 95; width: 4px; height: 44px; border-radius: 99px; pointer-events: none;
+  background: color-mix(in srgb, var(--text-2) 70%, transparent); opacity: 0; transition: opacity .25s;
+}
+.scroll-ind.show { opacity: 1; }
+.board { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent; } /* waagerecht am Laptop weiter sichtbar */
