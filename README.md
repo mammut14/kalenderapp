@@ -43,6 +43,9 @@ Synchronisation. Sichere die Daten ab und zu über ⚙︎ → Exportieren.
 
 ## Lokal starten
 
+Am einfachsten: `Leitstern starten.cmd` doppelt anklicken (startet http://localhost:8000 und öffnet den Browser; Fenster offen lassen).
+Oder von Hand:
+
 ```
 python -m http.server 8765
 ```
