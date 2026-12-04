@@ -1402,7 +1402,8 @@ VIEWS.fokus = () => {
   const running = state.running && state.running.taskId === t.id;
   const idx = queue.indexOf(t);
   const next = queue.filter(x => x !== t)[0];
-  const showNotes = state.ui.focusNotes || t.notes;
+  // Notizen: eingeklappt (false), aufgeklappt (true) oder automatisch (offen, wenn es schon Notizen gibt)
+  const showNotes = state.ui.focusNotes === false ? false : (state.ui.focusNotes || !!t.notes);
   return `<div class="focus" data-id="${t.id}">
     ${top('Fokus · ' + (idx + 1) + ' von ' + queue.length)}
     ${q ? chip(q) : ''}
@@ -1414,7 +1415,7 @@ VIEWS.fokus = () => {
       <button class="btn" id="f-done">${ICON.check} Erledigt</button>
     </div>
     <div class="meta">
-      ${showNotes ? `<textarea id="f-notes" placeholder="Notizen…">${esc(t.notes)}</textarea>` : '<button id="f-shownotes">Notizen</button>'}
+      ${showNotes ? `<textarea id="f-notes" placeholder="Notizen…">${esc(t.notes)}</textarea><button id="f-hidenotes">Notizen einklappen</button>` : `<button id="f-shownotes">${t.notes ? 'Notizen anzeigen ●' : 'Notizen'}</button>`}
       <div>${next ? 'Danach: ' + esc(next.title) : 'Das ist die letzte Aufgabe für heute.'}</div>
       <button id="f-skip">Später erledigen</button>
     </div>
@@ -1431,7 +1432,8 @@ VIEWS.fokusBind = () => {
     if (state.running && state.running.taskId === t.id) stopTimer();
     t.order = nextOrder(t.date, 'bottom'); save(); render();
   };
-  const sn = $('#f-shownotes'); if (sn) sn.onclick = () => { state.ui.focusNotes = true; render(); $('#f-notes')?.focus(); };
+  const sn = $('#f-shownotes'); if (sn) sn.onclick = () => { state.ui.focusNotes = true; save(); render(); $('#f-notes')?.focus(); };
+  const hn = $('#f-hidenotes'); if (hn) hn.onclick = () => { state.ui.focusNotes = false; save(); render(); };
   $('#f-notes')?.addEventListener('input', e => { t.notes = e.target.value; save(); });
 };
 function completeInFocus(t) {
