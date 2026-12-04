@@ -1487,7 +1487,7 @@ VIEWS.fokus = () => {
   const pomoBtn = p
     ? `<button type="button" class="pomo-btn on ph-${p.phase} ${p.paused ? 'paused' : ''}" id="pomo-btn" title="Pomodoro – klicken für Anhalten, Pause, Beenden">${ICON.fokus}<span>${p.phase === 'focus' ? 'Fokus' : 'Pause'} <b data-pomo="1">${fmtClock(pomoLeft())}</b>${p.paused ? ' ‖' : ''}</span></button>`
     : `<button type="button" class="pomo-btn" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>Pomodoro</span></button>`;
-  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span>${pomoBtn}</div>`;
+  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="spacer"></span>${pomoBtn}</div>`;
   if (!t) {
     return `<div class="focus">${top('Fokus')}
       <div class="done-state">${ICON.star}</div>
