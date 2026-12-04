@@ -1724,6 +1724,7 @@ VIEWS.kalender = () => {
   const allDaySel = narrow ? agendaOn(w).filter(e => e.allDay) : [];
   const head = narrow ? `
   <div class="mcal-head">
+    <div class="mcal-glass">
     <div class="mcal-top">
       <span class="mcal-month">${MON[sel.getMonth()]}${sel.getFullYear() !== new Date().getFullYear() ? ' ' + sel.getFullYear() : ''}</span>
       <span class="spacer"></span>
@@ -1731,6 +1732,7 @@ VIEWS.kalender = () => {
     </div>
     <div class="mcal-week" id="mcal-week">
       ${[...Array(7)].map((_, i) => { const k = addDays(ws, i), d = parseKey(k); return `<button type="button" data-pick="${k}" class="${k === w ? 'sel' : ''} ${k === t ? 'today' : ''}"><span class="wd">${'SMDMDFS'[d.getDay()]}</span><span class="num">${d.getDate()}</span>${agendaOn(k).length ? '<i></i>' : ''}</button>`; }).join('')}
+    </div>
     </div>
     <div class="mcal-day">${WD_LONG[sel.getDay()]} – ${sel.getDate()}. ${MON[sel.getMonth()].slice(0, 3)}. ${sel.getFullYear()}<span class="muted">${(() => { const ms = rangeMs(w, addDays(w, 1)); return ms ? ' · ' + fmtHM(ms) + ' erfasst' : ''; })()}</span></div>
     ${allDaySel.length ? `<div class="mcal-allday">${allDaySel.map(e => `<div class="allday ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${evColor(e)}">${esc(e.title)}</div>`).join('')}</div>` : ''}
@@ -2290,6 +2292,22 @@ function icalStatusText() {
   if (icalStatus.ok === false) return '⚠︎ ' + esc(icalStatus.msg);
   return icalStatus.at ? `Zuletzt aktualisiert: ${fmtTime(icalStatus.at)} Uhr · ${icalCalendars.length} Kalender · ${extInstances.length} Termine` : 'Noch nicht geladen.';
 }
+// Messwerte zur Bildschirmhöhe (hilft, Abstände auf dem iPhone richtig einzustellen)
+function screenDiag() {
+  const probe = css => { const e = document.createElement('div'); e.style.cssText = 'position:fixed;left:0;top:0;width:1px;visibility:hidden;' + css; document.body.appendChild(e); const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); e.remove(); return { h: Math.round(r.height), pb: cs.paddingBottom, pt: cs.paddingTop }; };
+  const tb = $('.tabbar').getBoundingClientRect();
+  return [
+    'standalone: ' + (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true),
+    'screen: ' + screen.width + ' x ' + screen.height,
+    'innerHeight: ' + innerHeight + ' · outerHeight: ' + outerHeight,
+    'visualViewport: ' + Math.round(visualViewport ? visualViewport.height : 0),
+    'clientHeight: ' + document.documentElement.clientHeight,
+    '100vh/dvh/lvh/svh: ' + [probe('height:100vh'), probe('height:100dvh'), probe('height:100lvh'), probe('height:100svh')].map(x => x.h).join(' / '),
+    'safe top/bottom: ' + probe('padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)').pt + ' / ' + probe('padding-bottom:env(safe-area-inset-bottom)').pb,
+    'Menüleiste top/bottom/höhe: ' + Math.round(tb.top) + ' / ' + Math.round(tb.bottom) + ' / ' + Math.round(tb.height),
+    'maxVH: ' + (typeof maxVH !== 'undefined' ? maxVH : '?'),
+  ].join('\n');
+}
 function openSettings(prefill) {
   const s = state.settings;
   const sp = (prefill && prefill.url) ? prefill : (syncOn() ? { url: syncMeta.url, key: syncMeta.key } : { url: s.ical?.url || '', key: s.ical?.key || '' });
@@ -2335,6 +2353,8 @@ function openSettings(prefill) {
         </div>
       </div>
       <p class="muted" style="font-size:12px;margin:0">Tastatur (Computer): N neue Aufgabe · F Fokus · Strg/⌘ + Enter im Fokus erledigen</p>
+      <button type="button" class="btn small ghost" id="diag-btn" style="justify-self:start">Bildschirm-Messwerte anzeigen</button>
+      <pre class="diag" id="diag" hidden></pre>
       <div class="actions"><span class="spacer"></span><button type="submit" class="btn primary">Fertig</button></div>
     </form>`, sheet => {
     const f = sheet.querySelector('#set-form');
@@ -2372,6 +2392,7 @@ function openSettings(prefill) {
     const so = sheet.querySelector('#sync-off');
     if (so) so.onclick = () => { if (!confirm('Synchronisation auf diesem Gerät trennen? Die Daten hier bleiben erhalten.')) return; syncDisconnect(); closeSheet(); };
 
+    sheet.querySelector('#diag-btn').onclick = () => { const d = sheet.querySelector('#diag'); d.hidden = false; d.textContent = screenDiag(); };
     const readCals = () => [...sheet.querySelectorAll('.ical-cal')].map(r => ({ name: r.querySelector('input[type=text]').value.trim(), color: r.querySelector('input[type=color]').value }));
     const readIcal = () => ({ url: f.elements.icalUrl.value.trim(), key: f.elements.icalKey.value.trim(), cals: readCals() });
     sheet.querySelector('#ical-gen').onclick = () => {
