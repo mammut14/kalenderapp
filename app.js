@@ -354,7 +354,13 @@ function tick() {
   } else document.title = 'Leitstern';
 }
 function hourPx() { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour')) || 52; }
-setInterval(tick, 1000);
+function scheduleTick() {
+  tick();
+  let delay = 1000;
+  if (state.running) { const ms = trackedMs(state.running.taskId); delay = 1000 - (ms % 1000) + 10; }
+  setTimeout(scheduleTick, delay);
+}
+setTimeout(scheduleTick, 1000);
 
 // ---------------------------------------------------------------- Bausteine
 function chip(q) { return q ? `<span class="chip"><i class="c" style="background:${q.color}"></i>${esc(q.name)}</span>` : ''; }
@@ -1231,7 +1237,16 @@ function pomoStart() {
   askNotifyPermission();
   state.pomo = { phase: 'focus', endsAt: Date.now() + pomoCfg().focus * 60000, paused: false, left: 0, round: 1 };
   const t = focusTask(); if (t) startTimer(t.id);
+  alignPomo();
   save(); tickerOn(); render();
+}
+// Pomodoro-Countdown und Aufgaben-Timer im selben Sekundentakt umspringen lassen:
+// Das Ende der Phase wird um weniger als 1 s so verschoben, dass beide Uhren gleichzeitig die Sekunde wechseln.
+function alignPomo() {
+  const p = state.pomo;
+  if (!p || p.paused || !state.running) return;
+  const anchor = Date.now() - trackedMs(state.running.taskId);
+  p.endsAt += (((anchor - p.endsAt) % 1000) + 1000) % 1000;
 }
 function pomoStop() { state.pomo = null; save(); tickerOff(); render(); }
 function pomoTogglePause() {
@@ -1240,6 +1255,7 @@ function pomoTogglePause() {
   if (p.paused) {
     p.endsAt = Date.now() + p.left; p.paused = false;
     if (p.phase === 'focus') { const t = focusTask(); if (t) startTimer(t.id); }
+    alignPomo();
   } else {
     p.left = pomoLeft(); p.paused = true;
     stopTimer();
@@ -1257,6 +1273,7 @@ function pomoAdvance(alarm) {
   } else {
     p.phase = 'focus'; p.round = (p.round || 1) + 1; p.endsAt = Date.now() + c.focus * 60000;
     const t = focusTask(); if (t) startTimer(t.id);
+    p.paused = false; alignPomo();
     if (alarm) announce('Pause vorbei', t ? `Weiter mit: ${t.title}` : `Nächste Fokusrunde (${c.focus} Min.) läuft.`, 'focus');
   }
   p.paused = false; p.left = 0;
@@ -1426,7 +1443,18 @@ VIEWS.fokusBind = () => {
   const box = $('.focus[data-id]');
   if (!box) return;
   const t = taskById(box.dataset.id);
-  const ft = $('#f-timer'); if (ft) ft.onclick = () => { toggleTimer(t.id); render(); };
+  const ft = $('#f-timer'); if (ft) ft.onclick = () => {
+    const was = !!(state.running && state.running.taskId === t.id);
+    toggleTimer(t.id);
+    // Start/Pause der Aufgabe steuert auch den Pomodoro
+    const p = state.pomo;
+    if (p) {
+      if (was && !p.paused) { p.left = pomoLeft(); p.paused = true; }
+      else if (!was && p.paused) { p.endsAt = Date.now() + p.left; p.paused = false; }
+      alignPomo(); save();
+    }
+    render();
+  };
   $('#f-done').onclick = () => completeInFocus(t);
   $('#f-skip').onclick = () => {
     if (state.running && state.running.taskId === t.id) stopTimer();
