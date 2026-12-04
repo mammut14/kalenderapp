@@ -904,3 +904,16 @@ main.mode-next { animation: mode-next .24s ease-out; }
 main.mode-prev { animation: mode-prev .24s ease-out; }
 @keyframes mode-next { from { transform: translateX(36px); opacity: .25; } }
 @keyframes mode-prev { from { transform: translateX(-36px); opacity: .25; } }
+
+/* Einheitliche, schmale Scrollleisten in allen Ansichten */
+/* Chrome/Edge/Safari nutzen die ::-webkit-Regeln (nur wenn scrollbar-width/-color NICHT gesetzt sind), Firefox die Standard-Eigenschaften */
+@supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent; } }
+.board { scrollbar-width: auto; }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 55%, transparent); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports (-moz-appearance: none) { .board { scrollbar-width: thin; } }
+.filters { scrollbar-width: none; }
+.filters::-webkit-scrollbar { display: none; }
