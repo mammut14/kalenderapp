@@ -1717,7 +1717,7 @@ VIEWS.kalender = () => {
   const H = CAL_H1 - CAL_H0, px = calPx();
   let times = '', lines = '';
   for (let h = CAL_H0; h <= CAL_H1; h++) {
-    if ((h > CAL_H0 && h < CAL_H1) || (narrow && h === CAL_H1)) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h % 24)}:00</span>`;
+    if ((h > CAL_H0 && h < CAL_H1) || (narrow && (h === CAL_H1 || h === CAL_H0))) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h % 24)}:00</span>`;
     lines += `<div class="cal-line" style="top:${(h - CAL_H0) * px}px"></div>`;
   }
   const heads = days.map(k => {
@@ -1780,7 +1780,8 @@ VIEWS.kalenderBind = () => {
     bindDayPager();
     // Datumsleiste liegt durchsichtig über dem Kalender: oben so viel Platz lassen, wie sie hoch ist
     const mh = $('.mcal-head'), c = $('#cal');
-    if (mh && c) { const h = mh.offsetHeight; if (c.style.paddingTop !== h + 'px') { const st = c.scrollTop; c.style.paddingTop = h + 'px'; c.scrollTop = st; } }
+    if (mh && c) { const h = mh.offsetHeight + 12; // +12: Platz für die Beschriftung 00:00 oben
+      if (c.style.paddingTop !== h + 'px') { const st = c.scrollTop; c.style.paddingTop = h + 'px'; c.scrollTop = st; } }
   } else bindSwipe($('#cal'), dir => calShift(dir));
   // Wochenleiste: Tag antippen, wischen = Woche wechseln
   const wk = $('#mcal-week');
