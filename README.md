@@ -101,6 +101,6 @@ Kostenloses KV-Kontingent: 1.000 Schreibvorgänge pro Tag. Leitstern schreibt nu
 
 ## iPhone-Gesten
 
-- **Ansicht wechseln:** nach links/rechts wischen (Heute → Plan → Kalender → Fokus → Kategorien → Rückblick).
+- **Ansicht wechseln:** nach links/rechts wischen (Heute → Plan → Kalender → Kategorien → Rückblick → Fokus).
 - **Kalender:** Wischen in der Mitte wechselt den Tag. Die Ansicht wechselt man dort über die Menüleiste unten oder ganz am Bildschirmrand.
 - **Plan:** Wischen auf den Tagesspalten blättert durch die Tage; Ansicht wechseln über Menüleiste, Rand oder die Überschrift.

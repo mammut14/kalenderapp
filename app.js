@@ -283,9 +283,9 @@ const ROUTES = [
   { id: 'heute', label: 'Heute' },
   { id: 'plan', label: 'Plan' },
   { id: 'kalender', label: 'Kalender' },
-  { id: 'fokus', label: 'Fokus' },
   { id: 'kategorien', label: 'Kategorien' },
   { id: 'rueckblick', label: 'Rückblick' },
+  { id: 'fokus', label: 'Fokus' },
 ];
 
 // Ansicht wechseln OHNE neuen Eintrag in der Browser-Historie. So gibt es für die Vor/Zurück-Wischgeste
