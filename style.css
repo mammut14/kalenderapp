@@ -857,3 +857,9 @@ html[data-standalone] main { padding-bottom: calc(var(--tabbar-h) + env(safe-are
   .mcal-today { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); }
   html[data-standalone] .mcal-today { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) * .35 + 12px); }
 }
+
+/* Handy-Kalender: Tagesstreifen für flüssiges Wischen */
+.mcal-pager { position: relative; overflow: hidden; min-width: 0; }
+.mcal-track { display: grid; grid-template-columns: repeat(3, 1fr); width: 300%; transform: translateX(-33.3333%); will-change: transform; }
+.mcal-track .cal-col { min-width: 0; }
+.cal.narrow #cal-now-wrap { transition: opacity .15s; }

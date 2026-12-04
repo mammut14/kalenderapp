@@ -415,6 +415,55 @@ function setZoom(which, dir, clientY) {
   if (dir === 0) return setZoomTo(which, 1, clientY);
   setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.35 : 1 / 1.35), clientY);
 }
+// Handy-Kalender: Tag folgt dem Finger, Nachbartag gleitet herein, Einrasten mit Federbewegung
+function bindDayPager() {
+  const pager = $('#mcal-pager'), track = $('#mcal-track'), cal = $('#cal');
+  if (!pager || !track) return;
+  const base = -100 / 3; // mittlerer Tag sichtbar (Track ist 3 Tage breit)
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, lastX = 0, lastT = 0, vx = 0, busy = false;
+  const setX = (px, anim) => {
+    track.style.transition = anim ? 'transform .28s cubic-bezier(.22,.8,.3,1)' : 'none';
+    track.style.transform = `translateX(calc(${base}% + ${px}px))`;
+  };
+  cal.addEventListener('touchstart', e => {
+    if (busy || e.touches.length > 1) { mode = 'none'; return; }
+    const p = e.touches[0]; x0 = lastX = p.clientX; y0 = p.clientY; t0 = lastT = Date.now(); dx = 0; vx = 0; mode = null;
+  }, { passive: true });
+  cal.addEventListener('touchmove', e => {
+    if (mode === 'none' || e.touches.length > 1) return;
+    const p = e.touches[0], ddx = p.clientX - x0, ddy = p.clientY - y0;
+    if (!mode) { if (Math.abs(ddx) < 8 && Math.abs(ddy) < 8) return; mode = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y'; }
+    if (mode !== 'x') return;
+    e.preventDefault();
+    const now = Date.now(); vx = (p.clientX - lastX) / Math.max(1, now - lastT); lastX = p.clientX; lastT = now;
+    dx = ddx;
+    $('#cal-now-wrap') && ($('#cal-now-wrap').style.opacity = '0');
+    setX(dx, false);
+  }, { passive: false });
+  const finish = () => {
+    if (mode !== 'x') { mode = null; return; }
+    mode = null;
+    const wPx = pager.clientWidth;
+    const go = (Math.abs(dx) > wPx * 0.22 || Math.abs(vx) > 0.45) ? (dx < 0 ? 1 : -1) : 0;
+    if (!go) { setX(0, true); $('#cal-now-wrap') && ($('#cal-now-wrap').style.opacity = ''); return; }
+    busy = true;
+    setX(go > 0 ? -wPx : wPx, true);
+    let fired = false;
+    const done = () => {
+      if (fired) return; fired = true;
+      track.removeEventListener('transitionend', done);
+      const { start } = calRange();
+      calStart = addDays(start, go);
+      const keep = cal.scrollTop;
+      render();
+      if ($('#cal')) $('#cal').scrollTop = keep;
+    };
+    track.addEventListener('transitionend', done);
+    setTimeout(done, 420);
+  };
+  cal.addEventListener('touchend', finish, { passive: true });
+  cal.addEventListener('touchcancel', finish, { passive: true });
+}
 // Seitlich wischen auf dem Handy: nächster/vorheriger Zeitraum
 function bindSwipe(el, onSwipe) {
   if (!el) return;
@@ -1662,10 +1711,14 @@ VIEWS.kalender = () => {
     return `<div class="cal-head ${k === t ? 'today' : ''}"><div class="d">${WD[d.getDay()]}<span>${d.getDate()}</span></div><div class="h">${fmtHM(rangeMs(k, addDays(k, 1)))}</div>
       ${allDay.map(e => `<div class="allday ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${evColor(e)}" title="${esc(e.title)}">${esc(e.title)}</div>`).join('')}</div>`;
   }).join('');
-  const cols = days.map(k => {
+  const colHtml = k => {
     const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
     return `<div class="cal-col ${k === t ? 'today' : ''}" data-day="${k}" style="height:${H * px}px">${lines}${dayBlocks(k, from, to, px, { compact: true })}</div>`;
-  }).join('');
+  };
+  // Handy: Vortag, Tag und Folgetag liegen nebeneinander – beim Wischen gleitet der Nachbartag flüssig herein
+  const cols = narrow
+    ? `<div class="mcal-pager" id="mcal-pager"><div class="mcal-track" id="mcal-track">${[addDays(w, -1), w, addDays(w, 1)].map(colHtml).join('')}</div></div>`
+    : days.map(colHtml).join('');
   // Handy: Aufbau wie eine Kalender-App – Monat, Wochenleiste, Tagesüberschrift, durchgehende Zeitleiste
   const sel = parseKey(w), ws = startOfWeek(w);
   const allDaySel = narrow ? agendaOn(w).filter(e => e.allDay) : [];
@@ -1693,7 +1746,7 @@ VIEWS.kalender = () => {
   </div>`;
   return `${head}
   <div class="card cal ${narrow ? 'narrow' : ''}" id="cal">
-    <div class="cal-grid" style="grid-template-columns:${narrow ? '40px' : '48px'} repeat(${n}, minmax(0, 1fr));${narrow ? 'min-width:0' : ''}">
+    <div class="cal-grid" style="grid-template-columns:${narrow ? '40px minmax(0, 1fr)' : `48px repeat(${n}, minmax(0, 1fr))`};${narrow ? 'min-width:0' : ''}">
       ${narrow ? '' : `<div class="cal-head corner"></div>${heads}`}
       <div class="cal-times" style="height:${H * px}px">${times}</div>${cols}
       <div style="position:absolute;left:0;right:0;top:0;pointer-events:none;z-index:3" id="cal-now-wrap"></div>
@@ -1706,7 +1759,7 @@ VIEWS.kalenderBind = () => {
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => calShift(+b.dataset.wk));
   bindLogbook($('#cal'));
   bindZoom('cal', $('#cal'));
-  bindSwipe($('#cal'), dir => calShift(dir));
+  if (isNarrow()) bindDayPager(); else bindSwipe($('#cal'), dir => calShift(dir));
   // Wochenleiste: Tag antippen, wischen = Woche wechseln
   const wk = $('#mcal-week');
   if (wk) {
