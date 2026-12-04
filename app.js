@@ -1338,8 +1338,11 @@ function showPomoPop(title, body, phase) {
 function openPomoSheet() {
   const c = pomoCfg(), active = !!state.pomo;
   openSheet(`
-    <h3>Pomodoro</h3>
-    <p class="muted" style="margin:-6px 0 14px;font-size:13.5px">Fokus und Pause wechseln sich ab. Am Ende jeder Phase gibt es einen Gong und einen kurzen Hinweis.</p>
+    <h3>Pomodoro${active ? ` · ${state.pomo.phase === 'focus' ? 'Fokus, Runde ' + (state.pomo.round || 1) : 'Pause'} · <span data-pomo="1">${fmtClock(pomoLeft())}</span>` : ''}</h3>
+    ${active ? `<div class="pomo-ctl">
+      <button type="button" class="btn" id="pomo-pause">${state.pomo.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button>
+      <button type="button" class="btn" id="pomo-skip">${state.pomo.phase === 'focus' ? 'Pause jetzt starten' : 'Pause überspringen'}</button>
+    </div>` : '<p class="muted" style="margin:-6px 0 14px;font-size:13.5px">Läuft klein oben rechts mit. Fokus und Pause wechseln sich ab, am Ende jeder Phase gibt es einen Gong und einen kurzen Hinweis.</p>'}
     <form class="form" id="pomo-form">
       <div class="two">
         <label>Fokus (Minuten)<input type="number" name="focus" min="1" max="180" inputmode="numeric" value="${c.focus}"></label>
@@ -1359,6 +1362,8 @@ function openPomoSheet() {
     else if (Notification.permission === 'denied') perm.textContent = 'Benachrichtigungen sind für Leitstern blockiert. Erlaube sie in den Browser-Einstellungen, damit du den Hinweis auch in anderen Programmen siehst.';
     else if (Notification.permission === 'default') perm.textContent = 'Beim Start fragt der Browser, ob Leitstern Benachrichtigungen zeigen darf. Erlaube das, damit du den Hinweis auch in anderen Programmen siehst.';
     sheet.querySelector('#pomo-cancel').onclick = closeSheet;
+    const pp = sheet.querySelector('#pomo-pause'); if (pp) pp.onclick = () => { closeSheetSilently(); pomoTogglePause(); };
+    const ps = sheet.querySelector('#pomo-skip'); if (ps) ps.onclick = () => { closeSheetSilently(); pomoAdvance(false); };
     const stop = sheet.querySelector('#pomo-stop'); if (stop) stop.onclick = () => { closeSheetSilently(); pomoStop(); };
     f.onsubmit = e => {
       e.preventDefault();
@@ -1382,14 +1387,13 @@ VIEWS.fokus = () => {
   const queue = focusQueue();
   const doneToday = tasksOn(todayKey()).filter(x => x.done).length;
   const p = state.pomo, c = pomoCfg();
-  const pomoBtn = `<button type="button" class="pomo-btn ${p ? 'on ph-' + p.phase : ''}" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>${p ? (p.phase === 'focus' ? 'Fokus' : 'Pause') + ' · ' + c.focus + '/' + c.brk : 'Pomodoro'}</span></button>`;
+  const pomoBtn = p
+    ? `<button type="button" class="pomo-btn on ph-${p.phase} ${p.paused ? 'paused' : ''}" id="pomo-btn" title="Pomodoro – klicken für Anhalten, Pause, Beenden">${ICON.fokus}<span>${p.phase === 'focus' ? 'Fokus' : 'Pause'} <b data-pomo="1">${fmtClock(pomoLeft())}</b>${p.paused ? ' ‖' : ''}</span></button>`
+    : `<button type="button" class="pomo-btn" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>Pomodoro</span></button>`;
   const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span>${pomoBtn}</div>`;
-  const pomoBlock = () => `
-    <div class="timer ${p.phase === 'break' ? 'brk' : ''}" data-pomo="1">${fmtClock(pomoLeft())}</div>
-    <div class="state on ${p.phase === 'break' ? 'brk' : ''}">${p.paused ? 'Angehalten · ' : ''}${p.phase === 'focus' ? 'Fokus · Runde ' + (p.round || 1) : 'Pause'}</div>`;
   if (!t) {
     return `<div class="focus">${top('Fokus')}
-      ${p ? pomoBlock() + `<div class="controls"><button class="btn" id="pomo-pause">${p.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button></div>` : `<div class="done-state">${ICON.star}</div>`}
+      <div class="done-state">${ICON.star}</div>
       <div class="f-title">${doneToday ? 'Alles geschafft.' : 'Nichts geplant.'}</div>
       <p class="sub">${doneToday ? doneToday + (doneToday === 1 ? ' Aufgabe' : ' Aufgaben') + ' heute erledigt.' : 'Plane unter „Heute“ oder „Plan“, was du angehen willst.'}</p>
       <div class="controls"><a class="btn" href="#heute">Zu Heute</a><a class="btn" href="#plan">Zum Plan</a></div></div>`;
@@ -1403,17 +1407,13 @@ VIEWS.fokus = () => {
     ${top('Fokus · ' + (idx + 1) + ' von ' + queue.length)}
     ${q ? chip(q) : ''}
     <div class="f-title">${esc(t.title)}</div>
-    ${p ? pomoBlock() + `<div class="tracked-line">Erfasst: <span data-tracked="${t.id}" data-always="1">0:00</span></div>` : `
     <div class="timer" data-tracked="${t.id}" data-always="1">0:00</div>
-    <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>`}
+    <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>
     <div class="controls">
-      ${p && p.phase === 'focus' && !p.paused && !running ? `<button class="btn primary" id="f-timer">${ICON.play} Start</button>` : ''}
-      ${p ? `<button class="btn" id="pomo-pause">${p.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button>`
-          : `<button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>`}
+      <button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>
       <button class="btn" id="f-done">${ICON.check} Erledigt</button>
     </div>
     <div class="meta">
-      ${p ? `<div class="pomo-links"><button id="pomo-skip">${p.phase === 'focus' ? 'Pause jetzt starten' : 'Pause überspringen'}</button><button id="pomo-end">Pomodoro beenden</button></div>` : ''}
       ${showNotes ? `<textarea id="f-notes" placeholder="Notizen…">${esc(t.notes)}</textarea>` : '<button id="f-shownotes">Notizen</button>'}
       <div>${next ? 'Danach: ' + esc(next.title) : 'Das ist die letzte Aufgabe für heute.'}</div>
       <button id="f-skip">Später erledigen</button>
@@ -1422,9 +1422,6 @@ VIEWS.fokus = () => {
 };
 VIEWS.fokusBind = () => {
   $('#pomo-btn').onclick = openPomoSheet;
-  const pp = $('#pomo-pause'); if (pp) pp.onclick = pomoTogglePause;
-  const ps = $('#pomo-skip'); if (ps) ps.onclick = () => pomoAdvance(false);
-  const pe = $('#pomo-end'); if (pe) pe.onclick = pomoStop;
   const box = $('.focus[data-id]');
   if (!box) return;
   const t = taskById(box.dataset.id);

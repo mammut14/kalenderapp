@@ -673,3 +673,8 @@ body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select:
 .ical-cal .color-input { width: 44px; height: 38px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); padding: 3px; }
 .ical-cal input[type=text] { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-size: 15px; min-width: 0; }
 .ical-cal .muted { font-size: 11px; font-family: ui-monospace, monospace; }
+
+/* Pomodoro klein oben rechts */
+.pomo-btn b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pomo-btn.paused { opacity: .6; }
+.pomo-ctl { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 16px; }
