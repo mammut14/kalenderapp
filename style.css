@@ -684,3 +684,17 @@ body[data-route="kalender"] .page-head { gap: 10px; }
 body[data-route="kalender"] h1 { font-size: 24px; }
 body[data-route="kalender"] .total .big { font-size: 20px; }
 .cal-head .allday { margin-top: 3px; }
+
+/* Laufende Aufgabe in „Heute“: Licht läuft im Kreis um den Rand */
+@property --run-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.list-col .task.running {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface)) padding-box,
+    conic-gradient(from var(--run-angle), color-mix(in srgb, var(--accent) 18%, var(--line)) 0deg, color-mix(in srgb, var(--accent) 18%, var(--line)) 250deg, var(--accent) 320deg, #fff3d6 340deg, var(--accent) 350deg, color-mix(in srgb, var(--accent) 18%, var(--line)) 360deg) border-box;
+  box-shadow: 0 0 14px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: run-around 2.6s linear infinite;
+}
+.list-col .task.running::after { display: none; }
+@keyframes run-around { to { --run-angle: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .list-col .task.running { animation: none; } }
