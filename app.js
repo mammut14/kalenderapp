@@ -187,6 +187,7 @@ function startTimer(taskId) {
   if (state.running && state.running.taskId === taskId) return;
   stopTimer();
   const now = Date.now();
+  state.ui.focusId = taskId; // merken, damit der Fokus-Modus nach einer Pause bei dieser Aufgabe bleibt
   const last = state.sessions.filter(x => !x.ev).reduce((a, x) => (!a || x.end >= a.end ? x : a), null);
   if (last && last.taskId === taskId && now - last.end <= SHORT_PAUSE_MS && now >= last.end) {
     state.sessions = state.sessions.filter(x => x !== last);
@@ -249,8 +250,11 @@ function moveInList(task, dir) {
 function focusQueue() {
   return tasksOn(todayKey()).filter(t => !t.done);
 }
+// Aufgabe im Fokus: die laufende, sonst die zuletzt aktivierte (auch nach Pause), sonst die erste offene von heute
 function focusTask() {
   if (state.running) { const t = taskById(state.running.taskId); if (t && !t.done) return t; }
+  const last = state.ui.focusId && taskById(state.ui.focusId);
+  if (last && !last.done && last.date === todayKey()) return last;
   return focusQueue()[0] || null;
 }
 
@@ -1477,7 +1481,7 @@ VIEWS.fokusBind = () => {
   $('#f-done').onclick = () => completeInFocus(t);
   $('#f-skip').onclick = () => {
     if (state.running && state.running.taskId === t.id) stopTimer();
-    t.order = nextOrder(t.date, 'bottom'); save(); render();
+    t.order = nextOrder(t.date, 'bottom'); state.ui.focusId = null; save(); render();
   };
   const sn = $('#f-shownotes'); if (sn) sn.onclick = () => { state.ui.focusNotes = true; save(); render(); $('#f-notes')?.focus(); };
   const hn = $('#f-hidenotes'); if (hn) hn.onclick = () => { state.ui.focusNotes = false; save(); render(); };
@@ -1486,6 +1490,7 @@ VIEWS.fokusBind = () => {
 function completeInFocus(t) {
   const wasRunning = state.running && state.running.taskId === t.id;
   setDone(t, true);
+  state.ui.focusId = null;
   const next = focusQueue()[0];
   // Die nächste Aufgabe startet nicht automatisch – erst mit „Start“.
   toast('Erledigt ✓' + (next ? ' Drück Start für die nächste Aufgabe.' : ''), 'Rückgängig', () => { setDone(t, false); if (wasRunning) startTimer(t.id); render(); });
