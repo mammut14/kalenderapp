@@ -415,7 +415,40 @@ function setZoom(which, dir, clientY) {
   if (dir === 0) return setZoomTo(which, 1, clientY);
   setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.35 : 1 / 1.35), clientY);
 }
+// Seitlich wischen auf dem Handy: nächster/vorheriger Zeitraum
+function bindSwipe(el, onSwipe) {
+  if (!el) return;
+  let x0 = 0, y0 = 0, t0 = 0, multi = false;
+  el.addEventListener('touchstart', e => { multi = e.touches.length > 1; const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (multi || document.body.classList.contains('dragging')) return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Date.now() - t0 < 600 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) onSwipe(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+// Mit zwei Fingern zoomen (Safari auf iPhone/iPad liefert dafür gesture-Ereignisse)
+// Während der Geste wird nur gestreckt (flüssig), am Ende einmal sauber neu gezeichnet.
+function bindPinch(which, el) {
+  if (!el || !('ongesturestart' in window)) return;
+  const inner = () => el.querySelector(which === 'cal' ? '.cal-grid' : '.timeline');
+  let base = 1, scale = 1, y = null;
+  el.addEventListener('gesturestart', e => {
+    e.preventDefault(); base = zoomOf(which); scale = 1; y = e.clientY;
+    const g = inner(); if (g) { const r = el.getBoundingClientRect(); g.style.transformOrigin = `0 ${el.scrollTop + (y - r.top)}px`; }
+  }, { passive: false });
+  el.addEventListener('gesturechange', e => {
+    e.preventDefault();
+    scale = Math.min(ZOOM_MAX / base, Math.max(ZOOM_MIN / base, e.scale));
+    const g = inner(); if (g) g.style.transform = `scaleY(${scale})`;
+  }, { passive: false });
+  el.addEventListener('gestureend', e => {
+    e.preventDefault();
+    const g = inner(); if (g) g.style.transform = '';
+    setZoomTo(which, base * scale, y);
+  }, { passive: false });
+}
 function bindZoom(which, scrollBox) {
+  bindPinch(which, scrollBox);
   document.querySelectorAll(`.zoom[data-zoom="${which}"] [data-zstep]`).forEach(b => b.onclick = () => setZoom(which, +b.dataset.zstep));
   if (!scrollBox) return;
   scrollBox.addEventListener('wheel', e => {
@@ -1587,11 +1620,34 @@ function weekNav(w, isThis) {
   </div>
   <button class="btn small ${isThis ? 'ghost' : ''}" data-wk="0">${ICON.kalender} Diese Woche</button>`;
 }
+// Auf schmalen Bildschirmen (iPhone) zeigt der Kalender 1, 3 oder 7 Tage ohne seitliches Scrollen
+const isNarrow = () => matchMedia('(max-width: 699px)').matches;
+let calStart = null; // erster Tag der Ansicht auf dem Handy (null = heute)
+function calRange() {
+  const t = todayKey();
+  if (!isNarrow()) return { start: calWeek || startOfWeek(t), n: 7 };
+  const n = [1, 3, 7].includes(state.ui.calDays) ? state.ui.calDays : 3;
+  return { start: n === 7 ? (calWeek || startOfWeek(t)) : (calStart || t), n };
+}
+function calShift(dir) {
+  const t = todayKey(), { start, n } = calRange();
+  if (n === 7) calWeek = dir === 0 ? null : addDays(start, dir * 7);
+  else calStart = dir === 0 ? null : addDays(start, dir * n);
+  render(); scrollCal();
+}
+function rangeLabel(start, n) {
+  if (n === 7) return weekRangeLabel(start);
+  const a = parseKey(start);
+  if (n === 1) return `${WD[a.getDay()]}, ${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)}`;
+  const b = parseKey(addDays(start, n - 1));
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}.–${b.getDate()}. ${MON[a.getMonth()].slice(0, 3)}` : `${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)} – ${b.getDate()}. ${MON[b.getMonth()].slice(0, 3)}`;
+}
 VIEWS.kalender = () => {
   const t = todayKey();
-  const w = calWeek || startOfWeek(t);
-  const days = [...Array(7)].map((_, i) => addDays(w, i));
-  const total = rangeMs(w, addDays(w, 7));
+  const { start: w, n } = calRange();
+  const narrow = isNarrow();
+  const days = [...Array(n)].map((_, i) => addDays(w, i));
+  const total = rangeMs(w, addDays(w, n));
   const H = CAL_H1 - CAL_H0, px = calPx();
   let times = '', lines = '';
   for (let h = CAL_H0; h <= CAL_H1; h++) {
@@ -1608,7 +1664,19 @@ VIEWS.kalender = () => {
     const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
     return `<div class="cal-col ${k === t ? 'today' : ''}" data-day="${k}" style="height:${H * px}px">${lines}${dayBlocks(k, from, to, px, { compact: true })}</div>`;
   }).join('');
-  return `
+  const head = narrow ? `
+  <div class="cal-bar">
+    <div class="row">
+      <h1>Kalender</h1><span class="spacer"></span>
+      <div class="seg" id="cal-days">${[[1, 'Tag'], [3, '3 Tage'], [7, 'Woche']].map(([v, l]) => `<button data-days="${v}" class="${n === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="row">
+      <div class="range"><button class="btn small ghost icon" data-wk="-1" aria-label="Zurück">${ICON.left}</button><span>${rangeLabel(w, n)}</span><button class="btn small ghost icon" data-wk="1" aria-label="Weiter">${ICON.right}</button></div>
+      <button class="btn small ${days.includes(t) ? 'ghost' : ''}" data-wk="0">Heute</button>
+      <span class="spacer"></span>
+      <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
+    </div>
+  </div>` : `
   <div class="page-head">
     <h1>Kalender</h1>
     ${weekNav(w, !calWeek || calWeek === startOfWeek(t))}
@@ -1616,9 +1684,10 @@ VIEWS.kalender = () => {
     ${zoomControls('cal')}
     <div class="total"><span class="big">${fmtHM(total)}</span><small>erfasst</small></div>
     <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
-  </div>
-  <div class="card cal" id="cal">
-    <div class="cal-grid">
+  </div>`;
+  return `${head}
+  <div class="card cal ${narrow ? 'narrow' : ''}" id="cal">
+    <div class="cal-grid" style="grid-template-columns:${narrow ? '40px' : '48px'} repeat(${n}, minmax(0, 1fr));${narrow ? 'min-width:0' : ''}">
       <div class="cal-head corner"></div>${heads}
       <div class="cal-times" style="height:${H * px}px">${times}</div>${cols}
       <div style="position:absolute;left:0;right:0;top:0;pointer-events:none;z-index:3" id="cal-now-wrap"></div>
@@ -1627,25 +1696,22 @@ VIEWS.kalender = () => {
 };
 VIEWS.kalenderBind = () => {
   const t = todayKey();
-  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
-    const w = calWeek || startOfWeek(t);
-    const dir = +b.dataset.wk;
-    calWeek = dir === 0 ? null : addDays(w, dir * 7);
-    render(); scrollCal();
+  const { start: w, n } = calRange();
+  document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => calShift(+b.dataset.wk));
+  $('#cal-days')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-days]'); if (!b) return;
+    state.ui.calDays = +b.dataset.days; calStart = null; calWeek = null; save(); render(); scrollCal();
   });
   bindLogbook($('#cal'));
   bindZoom('cal', $('#cal'));
-  $('#new-event').onclick = () => {
-    const w = calWeek || startOfWeek(t);
-    openEventSheet(null, { date: t >= w && t < addDays(w, 7) ? t : w });
-  };
+  bindSwipe($('#cal'), dir => calShift(dir));
+  $('#new-event').onclick = () => openEventSheet(null, { date: t >= w && t < addDays(w, n) ? t : w });
   // Jetzt-Linie über alle Spalten, unter der Kopfzeile
-  const w = calWeek || startOfWeek(t);
-  if (t >= w && t < addDays(w, 7)) {
+  if (t >= w && t < addDays(w, n)) {
     const head = $('.cal-head');
     const wrap = $('#cal-now-wrap');
     wrap.style.top = head.offsetHeight + 'px';
-    wrap.innerHTML = `<div class="now" data-px="${calPx()}" data-h0="${CAL_H0}" style="left:48px"></div>`;
+    wrap.innerHTML = `<div class="now" data-px="${calPx()}" data-h0="${CAL_H0}" style="left:${isNarrow() ? 40 : 48}px"></div>`;
   }
 };
 function scrollCal() {
@@ -1744,7 +1810,13 @@ function drawWeeksChart() {
     ${pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--surface)" stroke="var(--text)" stroke-width="1.5"/>`).join('')}`;
   box.innerHTML = `<svg width="${W}" height="${Hc}" style="width:${W}px;height:${Hc}px" viewBox="0 0 ${W} ${Hc}"><line x1="0" x2="${W}" y1="${Hc - padB}" y2="${Hc - padB}" stroke="var(--line)"/>${bars}${line}</svg>`;
 }
-window.addEventListener('resize', () => { if (route() === 'rueckblick') drawWeeksChart(); });
+let lastNarrow = isNarrowNow();
+function isNarrowNow() { return matchMedia('(max-width: 699px)').matches; }
+window.addEventListener('resize', () => {
+  if (route() === 'rueckblick') drawWeeksChart();
+  // Handy gedreht / Fenster schmal ↔ breit: Kalender passend neu aufbauen
+  if (isNarrowNow() !== lastNarrow) { lastNarrow = isNarrowNow(); if (route() === 'kalender') render(); }
+});
 
 VIEWS.rueckblickBind = () => {
   drawWeeksChart();

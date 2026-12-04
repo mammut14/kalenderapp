@@ -700,3 +700,86 @@ body[data-route="kalender"] .total .big { font-size: 20px; }
 @keyframes run-around { to { --run-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .list-col .task.running { animation: none; } }
 .ical-status.good { color: var(--teal); }
+
+/* ================= iPhone / Touch ================= */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+/* iOS vergrößert die Seite, wenn ein Eingabefeld kleiner als 16 px ist – daher auf Touch-Geräten immer 16 px */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+  /* größere Tippflächen */
+  .check { width: 30px; height: 30px; }
+  .check svg { width: 14px; height: 14px; }
+  .play { width: 36px; height: 36px; }
+  .play svg { width: 14px; height: 14px; }
+  .reorder button { padding: 8px 9px; font-size: 12px; }
+  .btn.small { min-height: 36px; }
+  .btn.icon { width: 36px; }
+  .catpick-btn { height: 34px; }
+  .filters button { padding: 7px 14px; }
+  .seg button { padding: 7px 14px; }
+  .t-row { gap: 6px; }
+  .tabbar a { padding: 8px 0 6px; }
+}
+/* Kein „hängender“ Hover-Zustand nach dem Antippen */
+@media (hover: none) {
+  .btn:hover { background: var(--surface); }
+  .btn.primary:hover { background: var(--accent); }
+  .btn.ghost:hover { background: transparent; color: var(--text-2); }
+  .play:hover, .reorder button:hover { background: transparent; }
+  .icon-btn:hover { border-color: transparent; }
+  .filters button.on:hover { background: var(--text); }
+}
+/* Sheets passen sich der sichtbaren Höhe an (Tastatur) und scrollen innen */
+.sheet { max-height: 92dvh; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 599px) {
+  main { padding-top: 14px; }
+  /* Heute: kompakter Kopf, damit die Aufgaben früher sichtbar sind */
+  .day-head { gap: 6px; }
+  .day-head h1 { font-size: 22px; }
+  .day-head .sub { margin-top: 2px; font-size: 13px; }
+  .hours { display: flex; align-items: baseline; gap: 10px; }
+  .hours .big { font-size: 20px; }
+  .hours .goal { margin: 0; }
+  .only-mobile { margin-top: 10px !important; }
+  h2 { margin: 20px 0 10px; }
+  .ev-row { padding: 7px 12px; }
+  .ev-row .ev-title { font-size: 14px; }
+  /* Eingabe: Kategorie und Position erst beim Tippen einblenden */
+  .add-task:not(:focus-within) .catpick, .add-task:not(:focus-within) .pos { display: none; }
+  .add-task { padding: 4px 6px 4px 12px; }
+  .task { padding: 10px 10px 8px 14px; }
+  .t-title { margin-bottom: 6px; }
+  .toast { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); }
+}
+
+/* Kalender auf dem Handy: 1/3/7 Tage, keine seitliche Scrollleiste */
+.cal-bar { display: grid; gap: 8px; }
+.cal-bar .row { gap: 8px; }
+.cal-bar h1 { font-size: 22px; }
+.cal-bar .seg button { padding: 6px 10px; font-size: 12.5px; }
+.cal-bar .range span { min-width: 0; padding: 0 2px; font-size: 14px; }
+.cal.narrow { margin-top: 10px; max-height: calc(100dvh - 190px - var(--tabbar-h) - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow-x: hidden; }
+.cal.narrow .cal-head { padding: 5px 2px 4px; }
+.cal.narrow .cal-head .d { font-size: 12.5px; }
+.cal.narrow .cal-times span { right: 5px; font-size: 10px; }
+.cal.narrow .ev, .cal.narrow .sess { padding: 2px 5px; }
+.cal.narrow .ev b { font-size: 11.5px; }
+@media (max-width: 599px) {
+  .board { grid-auto-columns: 86vw; gap: 12px; margin-top: 14px; }
+  .page-head h1 { font-size: 22px; }
+}
+/* Im Plan auf Touch-Geräten sortiert man per langem Drücken + Ziehen – die kleinen Pfeile entfallen dort */
+@media (pointer: coarse) { .board .reorder { display: none; } }
+.t-row .tracked { flex: none; }
+@media (max-width: 599px) {
+  .kpis { gap: 8px; margin-top: 14px; }
+  .kpi { padding: 12px 14px; }
+  .kpi .v { font-size: 22px; margin-top: 6px; }
+  .kpi .note { margin-top: 2px; font-size: 12px; }
+  .panels { gap: 8px; margin-top: 8px; }
+  .panel { padding: 14px; }
+  .days-chart .track { height: 110px; }
+  .days-chart { margin-top: 12px; }
+  .weeks-avg .v { font-size: 22px; }
+}
