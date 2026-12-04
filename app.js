@@ -1230,6 +1230,7 @@ VIEWS.fokus = () => {
     <div class="timer" data-tracked="${t.id}" data-always="1">0:00</div>
     <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>`}
     <div class="controls">
+      ${p && p.phase === 'focus' && !p.paused && !running ? `<button class="btn primary" id="f-timer">${ICON.play} Start</button>` : ''}
       ${p ? `<button class="btn" id="pomo-pause">${p.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button>`
           : `<button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>`}
       <button class="btn" id="f-done">${ICON.check} Erledigt</button>
@@ -1263,8 +1264,8 @@ function completeInFocus(t) {
   const wasRunning = state.running && state.running.taskId === t.id;
   setDone(t, true);
   const next = focusQueue()[0];
-  if (wasRunning && next && !(state.pomo && state.pomo.phase === 'break')) startTimer(next.id); // nahtlos weiterarbeiten
-  toast('Erledigt ✓' + (next ? ' Weiter geht’s.' : ''), 'Rückgängig', () => { setDone(t, false); render(); });
+  // Die nächste Aufgabe startet nicht automatisch – erst mit „Start“.
+  toast('Erledigt ✓' + (next ? ' Drück Start für die nächste Aufgabe.' : ''), 'Rückgängig', () => { setDone(t, false); if (wasRunning) startTimer(t.id); render(); });
   render();
 }
 
