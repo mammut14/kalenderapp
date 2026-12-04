@@ -308,6 +308,7 @@ function render() {
   applyTheme();
   const r = route();
   document.body.dataset.route = r;
+  document.documentElement.style.setProperty('--hour', hourPx() + 'px');
   const nav = ROUTES.map(x => `<a href="#${x.id}" class="${x.id === r ? 'active' : ''}">${ICON[x.id]}<span>${x.label}</span></a>`).join('');
   $('.tabbar').innerHTML = nav;
   $('.tabs-desktop').innerHTML = ROUTES.map(x => `<a href="#${x.id}" class="${x.id === r ? 'active' : ''}">${x.label}</a>`).join('');
@@ -342,8 +343,8 @@ function scrollLogToNow() {
   const box = $('.log-scroll');
   if (!box) return;
   const h = new Date().getHours();
-  const hourPx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour')) || 52;
-  box.scrollTop = Math.max(0, (h - 2) * hourPx);
+  const hourPxNow = hourPx();
+  box.scrollTop = Math.max(0, (h - 2) * hourPxNow);
 }
 
 // Läuft jede Sekunde: aktualisiert nur Timer-Anzeigen, nicht die ganze Seite.
@@ -376,7 +377,54 @@ function tick() {
     document.title = fmtClock(trackedMs(state.running.taskId)) + ' · ' + (rt ? rt.title : 'Leitstern');
   } else document.title = 'Leitstern';
 }
-function hourPx() { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour')) || 52; }
+// ---------------------------------------------------------------- Zoom (Kalender und Logbuch)
+const ZOOM_STEPS = [0.35, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+function zoomOf(which) { const z = state.ui['zoom_' + which]; return ZOOM_STEPS.includes(z) ? z : 1; }
+function hourPx() { return 48 * zoomOf('log'); }
+function calPx() { return 46 * zoomOf('cal'); }
+function zoomControls(which) {
+  const z = zoomOf(which), i = ZOOM_STEPS.indexOf(z);
+  return `<div class="zoom" data-zoom="${which}" role="group" aria-label="Zoom">
+    <button type="button" class="btn small ghost icon" data-zstep="-1" ${i === 0 ? 'disabled' : ''} aria-label="Herauszoomen" title="Herauszoomen (Strg + Mausrad)">−</button>
+    <button type="button" class="zoom-val" data-zstep="0" title="Zoom zurücksetzen">${Math.round(z * 100)} %</button>
+    <button type="button" class="btn small ghost icon" data-zstep="1" ${i === ZOOM_STEPS.length - 1 ? 'disabled' : ''} aria-label="Hineinzoomen" title="Hineinzoomen (Strg + Mausrad)">+</button>
+  </div>`;
+}
+// Zoomt und hält dabei die Uhrzeit unter dem Mauszeiger (oder in der Mitte) an derselben Stelle
+function setZoom(which, dir, clientY) {
+  const box = which === 'cal' ? $('#cal') : $('.log-scroll');
+  const oldPx = which === 'cal' ? calPx() : hourPx();
+  const i = ZOOM_STEPS.indexOf(zoomOf(which));
+  const ni = dir === 0 ? ZOOM_STEPS.indexOf(1) : Math.max(0, Math.min(ZOOM_STEPS.length - 1, i + dir));
+  if (ni === i) return;
+  let anchorHours = null, offset = 0;
+  if (box) {
+    const r = box.getBoundingClientRect();
+    const head = which === 'cal' ? ($('.cal-head')?.offsetHeight || 0) : 0;
+    offset = (clientY != null ? clientY - r.top : r.height / 2);
+    anchorHours = (box.scrollTop + offset - head) / oldPx;
+  }
+  state.ui['zoom_' + which] = ZOOM_STEPS[ni];
+  save(); render();
+  const nb = which === 'cal' ? $('#cal') : $('.log-scroll');
+  if (nb && anchorHours != null) {
+    const head = which === 'cal' ? ($('.cal-head')?.offsetHeight || 0) : 0;
+    nb.scrollTop = Math.max(0, anchorHours * (which === 'cal' ? calPx() : hourPx()) + head - offset);
+  }
+}
+function bindZoom(which, scrollBox) {
+  document.querySelectorAll(`.zoom[data-zoom="${which}"] [data-zstep]`).forEach(b => b.onclick = () => setZoom(which, +b.dataset.zstep));
+  if (!scrollBox) return;
+  let acc = 0;
+  scrollBox.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;        // Strg + Mausrad bzw. Zwei-Finger-Zoom auf dem Touchpad
+    e.preventDefault();
+    acc += e.deltaY;
+    if (Math.abs(acc) < 40) return;
+    const dir = acc < 0 ? 1 : -1; acc = 0;
+    setZoom(which, dir, e.clientY);
+  }, { passive: false });
+}
 function scheduleTick() {
   tick();
   let delay = 1000;
@@ -849,7 +897,7 @@ function enableEventDrag(root) {
     const [st0, en0] = evMs(occ);
     const area0 = el.parentElement;
     const isCal = area0.classList.contains('cal-col');
-    const px = isCal ? CAL_PX : hourPx(), h0 = isCal ? CAL_H0 : 0;
+    const px = isCal ? calPx() : hourPx(), h0 = isCal ? CAL_H0 : 0;
     const r = el.getBoundingClientRect();
     const resize = e.clientY > r.bottom - 7;           // unterer Rand: Länge ändern
     const grabMin = (e.clientY - r.top) / px * 60;      // wo im Block gegriffen wurde
@@ -930,7 +978,7 @@ function bindLogbook(root) {
       const area = e.target.closest('.cal-col[data-day], .timeline[data-day]');
       if (area) {
         const isCal = area.classList.contains('cal-col');
-        const start = timeFromY(area, e.clientY, isCal ? CAL_PX : hourPx(), isCal ? CAL_H0 : 0);
+        const start = timeFromY(area, e.clientY, isCal ? calPx() : hourPx(), isCal ? CAL_H0 : 0);
         openEventSheet(null, { date: area.dataset.day, start });
       }
       return;
@@ -987,7 +1035,7 @@ VIEWS.heute = () => {
     </div>
     <div class="log-col">
       <div class="card log-wrap">
-        <div class="log-head"><span class="label">Logbuch</span><span class="spacer"></span><button class="btn small ghost" id="add-event">${ICON.plus} Termin</button><button class="btn small ghost" id="add-time">${ICON.plus} Zeit</button></div>
+        <div class="log-head"><span class="label">Logbuch</span><span class="spacer"></span>${zoomControls('log')}<button class="btn small ghost" id="add-event">${ICON.plus} Termin</button><button class="btn small ghost" id="add-time">${ICON.plus} Zeit</button></div>
         <div class="log-scroll">${logbook(k)}</div>
       </div>
     </div>
@@ -1024,6 +1072,7 @@ VIEWS.heuteBind = () => {
   bindAddForm(todayKey());
   bindTaskActions($('#view'));
   bindLogbook($('.log-col'));
+  bindZoom('log', $('.log-scroll'));
   $('#mode-seg')?.addEventListener('click', e => {
     const b = e.target.closest('[data-mode]');
     if (!b) return;
@@ -1527,7 +1576,7 @@ VIEWS.kategorienBind = () => {
 
 // ---------------------------------------------------------------- Kalender (Wochenansicht)
 let calWeek = null; // Montag der angezeigten Woche
-const CAL_H0 = 0, CAL_H1 = 24, CAL_PX = 46;
+const CAL_H0 = 0, CAL_H1 = 24;
 function weekRangeLabel(w) {
   const a = parseKey(w), b = parseKey(addDays(w, 6));
   return a.getMonth() === b.getMonth()
@@ -1547,7 +1596,7 @@ VIEWS.kalender = () => {
   const w = calWeek || startOfWeek(t);
   const days = [...Array(7)].map((_, i) => addDays(w, i));
   const total = rangeMs(w, addDays(w, 7));
-  const H = CAL_H1 - CAL_H0, px = CAL_PX;
+  const H = CAL_H1 - CAL_H0, px = calPx();
   let times = '', lines = '';
   for (let h = CAL_H0; h <= CAL_H1; h++) {
     if (h > CAL_H0 && h < CAL_H1) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h)}:00</span>`;
@@ -1568,6 +1617,7 @@ VIEWS.kalender = () => {
     <h1>Kalender</h1>
     ${weekNav(w, !calWeek || calWeek === startOfWeek(t))}
     <span class="spacer"></span>
+    ${zoomControls('cal')}
     <div class="total"><span class="big">${fmtHM(total)}</span><small>erfasst</small></div>
     <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
   </div>
@@ -1588,6 +1638,7 @@ VIEWS.kalenderBind = () => {
     render(); scrollCal();
   });
   bindLogbook($('#cal'));
+  bindZoom('cal', $('#cal'));
   $('#new-event').onclick = () => {
     const w = calWeek || startOfWeek(t);
     openEventSheet(null, { date: t >= w && t < addDays(w, 7) ? t : w });
@@ -1598,14 +1649,14 @@ VIEWS.kalenderBind = () => {
     const head = $('.cal-head');
     const wrap = $('#cal-now-wrap');
     wrap.style.top = head.offsetHeight + 'px';
-    wrap.innerHTML = `<div class="now" data-px="${CAL_PX}" data-h0="${CAL_H0}" style="left:48px"></div>`;
+    wrap.innerHTML = `<div class="now" data-px="${calPx()}" data-h0="${CAL_H0}" style="left:48px"></div>`;
   }
 };
 function scrollCal() {
   const cal = $('#cal');
   if (!cal) return;
   const h = new Date().getHours();
-  cal.scrollTop = Math.max(0, (h < 10 ? 7 : Math.min(h - 3, 15)) - CAL_H0) * CAL_PX;
+  cal.scrollTop = Math.max(0, (h < 10 ? 7 : Math.min(h - 3, 15)) - CAL_H0) * calPx();
   const col = cal.querySelector('.cal-col.today');
   if (col && cal.scrollWidth > cal.clientWidth) cal.scrollLeft = Math.max(0, col.offsetLeft - 48 - 20);
 }

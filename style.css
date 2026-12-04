@@ -682,3 +682,11 @@ body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select:
 /* Sehr kurze Zeitblöcke maßstabsgetreu (ohne Mindesthöhe) */
 .sess.tiny { padding: 0; border: 0; min-height: 0; background: var(--qc, #8a8a92); opacity: .85; }
 .sess.tiny b, .sess.tiny small { display: none; }
+
+/* Zoom in Kalender und Logbuch */
+.zoom { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 1px; }
+.zoom .btn.icon { width: 28px; min-height: 28px; font-size: 16px; line-height: 1; }
+.zoom .btn:disabled { opacity: .35; cursor: default; }
+.zoom-val { border: 0; background: transparent; color: var(--text-3); font-size: 11.5px; min-width: 40px; font-variant-numeric: tabular-nums; padding: 0 2px; }
+.zoom-val:hover { color: var(--text); }
+.log-head .zoom { margin-right: 4px; }
