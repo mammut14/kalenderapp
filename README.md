@@ -81,3 +81,20 @@ Secret im Worker, Leitstern kennt nur die Worker-Adresse und einen Schlüssel.
 
 Weitere Kalender (z. B. ein abonnierter Kalender): im Worker zusätzlich Secrets `ICS_URL_2`, `ICS_URL_3` … anlegen.
 In Leitstern unter ⚙︎ → „Verbinden & testen“ erscheint dann jeder Kalender mit eigenem Namen und eigener Farbe.
+
+## Synchronisation Laptop ↔ iPhone
+
+Leitstern gleicht Aufgaben, Termine, Zeiten und Einstellungen über denselben Cloudflare Worker ab
+(Endpunkt `/sync`, gespeichert in Cloudflare KV, geschützt mit `ACCESS_KEY`). Beim Start, alle 30 Sekunden,
+beim Zurückkehren in die App und kurz nach jeder Änderung. Änderungen beider Geräte werden zusammengeführt,
+gelöschte Einträge kommen nicht zurück.
+
+1. **KV anlegen:** Cloudflare → Storage & Databases → KV → „Create“ → Name `leitstern`.
+2. **Binden:** Worker → Settings → Bindings → „Add“ → KV namespace → Variablenname `LEITSTERN_KV`, Namespace `leitstern` → speichern.
+3. **Neuen Code:** Worker → „Edit code“ → Inhalt von `worker/worker.js` einfügen → „Deploy“.
+4. **Laptop:** Leitstern → ⚙︎ → Synchronisation → Worker-Adresse + Schlüssel (wie beim iCloud-Kalender) → „Verbinden“.
+   Ist der Server noch leer, werden die Daten des Laptops hochgeladen.
+5. **iPhone:** Auf dem Laptop „Verbindungslink fürs andere Gerät kopieren“, den Link aufs iPhone schicken,
+   in Leitstern (Home-Bildschirm-App) unter ⚙︎ → „Verbindungslink einfügen“ → „Verbinden“ → „Server-Daten übernehmen“.
+
+Kostenloses KV-Kontingent: 1.000 Schreibvorgänge pro Tag. Leitstern schreibt nur, wenn sich wirklich etwas geändert hat.

@@ -60,6 +60,7 @@ let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem(STORE_KEY, JSON.stringify(state)), 120);
+  if (typeof syncSoon === 'function') syncSoon();
 }
 function saveNow() { clearTimeout(saveTimer); localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
 window.addEventListener('pagehide', saveNow);
@@ -2150,8 +2151,9 @@ function icalStatusText() {
   if (icalStatus.ok === false) return '⚠︎ ' + esc(icalStatus.msg);
   return icalStatus.at ? `Zuletzt aktualisiert: ${fmtTime(icalStatus.at)} Uhr · ${icalCalendars.length} Kalender · ${extInstances.length} Termine` : 'Noch nicht geladen.';
 }
-function openSettings() {
+function openSettings(prefill) {
   const s = state.settings;
+  const sp = (prefill && prefill.url) ? prefill : (syncOn() ? { url: syncMeta.url, key: syncMeta.key } : { url: s.ical?.url || '', key: s.ical?.key || '' });
   openSheet(`
     <h3>Einstellungen</h3>
     <form class="form" id="set-form">
@@ -2160,6 +2162,18 @@ function openSettings() {
         <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
         <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
       </select></label>
+      <div class="ical-box">
+        <div class="ical-head">Synchronisation Laptop ↔ iPhone</div>
+        <p class="muted" style="font-size:13px;margin:0 0 4px">Gleicht Aufgaben, Termine, Zeiten und Einstellungen über deinen eigenen Cloudflare-Worker ab. Nutzt dieselbe Worker-Adresse und denselben Schlüssel wie der iCloud-Kalender.</p>
+        <label>Verbindungslink einfügen (vom anderen Gerät)<input type="text" id="sync-paste" placeholder="https://…#verbinden=…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Worker-Adresse<input type="text" id="sync-url" value="${esc(sp.url || '')}" placeholder="https://leitstern-kalender.DEINNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Schlüssel<input type="text" id="sync-key" value="${esc(sp.key || '')}" placeholder="derselbe Schlüssel wie im Worker (ACCESS_KEY)" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <div class="row" style="flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="btn small primary" id="sync-connect">${syncOn() ? 'Jetzt abgleichen' : 'Verbinden'}</button>
+          ${syncOn() ? '<button type="button" class="btn small" id="sync-link">Verbindungslink fürs andere Gerät kopieren</button><button type="button" class="btn small ghost danger" id="sync-off">Trennen</button>' : ''}
+        </div>
+        <div class="ical-status" id="sync-status">${syncStatusText()}</div>
+      </div>
       <div class="ical-box">
         <div class="ical-head">iCloud-Kalender anzeigen</div>
         <p class="muted" style="font-size:13px;margin:0 0 10px">Zeigt einen freigegebenen iCloud-Kalender nur zum Lesen an und aktualisiert ihn alle 5 Minuten. Die Anleitung findest du in der README.</p>
@@ -2186,6 +2200,39 @@ function openSettings() {
     </form>`, sheet => {
     const f = sheet.querySelector('#set-form');
     f.elements.theme.onchange = () => { s.theme = f.elements.theme.value; save(); applyTheme(); };
+    // --- Synchronisation
+    const sst = sheet.querySelector('#sync-status');
+    const setSt = (txt, cls) => { sst.textContent = txt; sst.className = 'ical-status ' + (cls || ''); };
+    sheet.querySelector('#sync-paste').addEventListener('input', e => {
+      const p = parseSyncLink(e.target.value);
+      if (p) { sheet.querySelector('#sync-url').value = p.url; sheet.querySelector('#sync-key').value = p.key; setSt('Link erkannt – jetzt „Verbinden“ drücken.', 'good'); }
+    });
+    sheet.querySelector('#sync-connect').onclick = async () => {
+      let url = sheet.querySelector('#sync-url').value.trim(), key = sheet.querySelector('#sync-key').value.trim();
+      if (!url || !key) return setSt('Bitte Worker-Adresse und Schlüssel eintragen (oder Verbindungslink einfügen).', 'bad');
+      if (!/^https?:\/\//.test(url)) url = 'https://' + url;
+      setSt('Verbinde …');
+      try {
+        if (syncOn() && syncMeta.url === url && syncMeta.key === key) {
+          const ok = await syncNow(); setSt(ok ? 'Abgeglichen.' : syncStatus.msg, ok ? 'good' : 'bad');
+        } else {
+          closeSheetSilently();
+          const how = await syncConnect(url, key);
+          // Gleiche Zugangsdaten auch für den iCloud-Kalender nutzen, falls dort noch nichts eingetragen ist
+          if (!state.settings.ical || !state.settings.ical.url) { state.settings.ical = Object.assign({}, state.settings.ical, { url, key }); saveNow(); syncIcal(); }
+          render(); toast(how === 'hochgeladen' ? 'Verbunden – Daten dieses Geräts hochgeladen' : how === 'übernommen' ? 'Verbunden – Daten vom Server übernommen' : 'Verbunden – Daten zusammengeführt');
+        }
+      } catch (err) { syncMeta.url = ''; syncMeta.key = ''; syncSaveMeta(); if ($('#sync-status')) setSt(err.message === 'Failed to fetch' ? 'Worker nicht erreichbar. Stimmt die Adresse?' : err.message, 'bad'); else toast('Sync: ' + err.message); }
+    };
+    const sl = sheet.querySelector('#sync-link');
+    if (sl) sl.onclick = async () => {
+      const link = syncLink();
+      try { await navigator.clipboard.writeText(link); } catch (e) { const ta = sheet.querySelector('#sync-paste'); ta.value = link; ta.select(); document.execCommand('copy'); ta.value = ''; }
+      setSt('Link kopiert. Schick ihn dir aufs iPhone (z. B. per Notiz oder Mail an dich) und füg ihn dort hier ein. Er enthält deinen Schlüssel – nicht weitergeben.', 'good');
+    };
+    const so = sheet.querySelector('#sync-off');
+    if (so) so.onclick = () => { if (!confirm('Synchronisation auf diesem Gerät trennen? Die Daten hier bleiben erhalten.')) return; syncDisconnect(); closeSheet(); };
+
     const readCals = () => [...sheet.querySelectorAll('.ical-cal')].map(r => ({ name: r.querySelector('input[type=text]').value.trim(), color: r.querySelector('input[type=color]').value }));
     const readIcal = () => ({ url: f.elements.icalUrl.value.trim(), key: f.elements.icalKey.value.trim(), cals: readCals() });
     sheet.querySelector('#ical-gen').onclick = () => {
@@ -2272,6 +2319,163 @@ document.addEventListener('keydown', e => {
   } else if (e.key === 'f' || e.key === 'F') { location.hash = '#fokus'; }
 });
 
+// ---------------------------------------------------------------- Synchronisation Laptop ↔ iPhone (über den eigenen Worker)
+// Gespeichert wird ein ganzer Stand mit Versionsnummer (rev). Änderungen auf beiden Geräten werden zusammengeführt:
+// Einträge werden über ihre id vereint, bei Konflikten gewinnt der zuletzt geänderte Stand. Gelöschte Einträge
+// werden als „deleted“ (Grabstein) gemerkt, damit sie nicht vom anderen Gerät zurückkommen.
+const SYNC_KEY = 'leitstern.sync.v1';
+const SYNC_COLL = ['tasks', 'events', 'sessions', 'quests'];
+let syncMeta = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || 'null') || {}; } catch (e) { return {}; } })();
+if (!syncMeta.device) syncMeta.device = 'g' + Math.random().toString(36).slice(2, 8);
+let syncStatus = { ok: null, msg: '', at: syncMeta.lastAt || 0 };
+let syncBusy = false, syncAgain = false, syncTimer = null;
+const syncSaveMeta = () => localStorage.setItem(SYNC_KEY, JSON.stringify(syncMeta));
+const syncOn = () => !!(syncMeta.url && syncMeta.key);
+function syncEndpoint() { return syncMeta.url.trim().replace(/\/+$/, '') + '/sync'; }
+// Was synchronisiert wird: alles außer der Geräte-Ansicht (ui)
+function syncPayload(src = state) { const d = Object.assign({}, src); delete d.ui; return d; }
+function syncHash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + str.length; }
+function contentHash(src) { const d = syncPayload(src); delete d.updatedAt; return syncHash(JSON.stringify(d)); }
+function idsOf(src) { const o = {}; for (const k of SYNC_COLL) o[k] = (src[k] || []).map(x => x.id); return o; }
+// Seit dem letzten Abgleich auf diesem Gerät gelöschte Einträge als Grabstein merken
+function markLocalDeletions() {
+  state.deleted = state.deleted || {};
+  const runId = state.running && state.running.id;
+  const now = Date.now();
+  for (const k of SYNC_COLL) {
+    const have = new Set((state[k] || []).map(x => x.id));
+    for (const id of (syncMeta.ids && syncMeta.ids[k]) || []) {
+      if (!have.has(id) && id !== runId && !state.deleted[id]) state.deleted[id] = { t: now, d: syncMeta.device };
+    }
+    // Auf diesem Gerät wiederhergestellt (Rückgängig)? Dann eigenen Grabstein entfernen
+    for (const id of have) { const g = state.deleted[id]; if (g && g.d === syncMeta.device) delete state.deleted[id]; }
+  }
+  // Alte Grabsteine (über 90 Tage) aufräumen
+  for (const id in state.deleted) if (now - (state.deleted[id].t || 0) > 90 * 864e5) delete state.deleted[id];
+}
+function mergeStates(local, remote) {
+  const lNewer = (local.updatedAt || 0) >= (remote.updatedAt || 0);
+  const newer = lNewer ? local : remote, older = lNewer ? remote : local;
+  const deleted = Object.assign({}, remote.deleted || {}, local.deleted || {});
+  const out = Object.assign({}, older, newer);
+  out.deleted = deleted;
+  for (const k of SYNC_COLL) {
+    const m = new Map();
+    for (const x of older[k] || []) m.set(x.id, x);
+    for (const x of newer[k] || []) m.set(x.id, x);
+    out[k] = [...m.values()].filter(x => !deleted[x.id]);
+  }
+  for (const k of ['reviews', 'attend']) out[k] = Object.assign({}, older[k] || {}, newer[k] || {});
+  out.settings = Object.assign({}, older.settings || {}, newer.settings || {});
+  if (out.running && !out.tasks.some(t => t.id === out.running.taskId)) out.running = null;
+  out.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
+  return out;
+}
+// Fremden Stand übernehmen, die eigene Ansicht (ui) behalten
+function applyRemote(data) {
+  const ui = state.ui;
+  state = Object.assign(freshState(), data);
+  state.settings = Object.assign(freshState().settings, data.settings);
+  if (!Array.isArray(state.events)) state.events = [];
+  if (!state.attend) state.attend = {};
+  state.ui = ui;
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+}
+function syncRemember(rev) {
+  syncMeta.rev = rev; syncMeta.hash = contentHash(state); syncMeta.ids = idsOf(state);
+  syncMeta.lastAt = Date.now(); syncSaveMeta();
+  syncStatus = { ok: true, msg: '', at: syncMeta.lastAt };
+}
+async function syncFetch(method, body) {
+  const res = await fetch(syncEndpoint(), {
+    method, cache: 'no-store', keepalive: method === 'PUT' && JSON.stringify(body || '').length < 60000,
+    headers: Object.assign({ 'X-Leitstern-Key': syncMeta.key.trim() }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null; try { data = await res.json(); } catch (e) {}
+  if (res.status === 401) throw new Error('Schlüssel passt nicht zum Worker.');
+  if (res.status === 404 || res.status === 405) throw new Error('Der Worker kennt /sync noch nicht – bitte den neuen worker.js einfügen und „Deploy“.');
+  if (res.status === 500 && data && /KV/.test(data.error || '')) throw new Error('Im Worker fehlt die KV-Bindung LEITSTERN_KV.');
+  return { status: res.status, data };
+}
+// Ein Abgleich: abholen, ggf. zusammenführen, eigene Änderungen hochladen
+async function syncNow({ quiet = true } = {}) {
+  if (!syncOn()) return false;
+  if (syncBusy) { syncAgain = true; return false; }
+  syncBusy = true;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      saveNow();
+      markLocalDeletions();
+      const localChanged = contentHash(state) !== syncMeta.hash;
+      const { status, data: srv } = await syncFetch('GET');
+      if (status !== 200 || !srv) throw new Error('Worker antwortet nicht wie erwartet (' + status + ').');
+      const remoteChanged = (srv.rev || 0) !== (syncMeta.rev || 0);
+      if (remoteChanged && srv.data) {
+        if (localChanged && syncMeta.rev != null) { applyRemote(mergeStates(state, srv.data)); }
+        else { applyRemote(srv.data); syncRemember(srv.rev); render(); return true; }
+      } else if (!localChanged && srv.data) { syncRemember(srv.rev || 0); return true; }
+      // Hochladen
+      state.updatedAt = Date.now();
+      const put = await syncFetch('PUT', { baseRev: srv.rev || 0, device: syncMeta.device, data: syncPayload() });
+      if (put.status === 409) { syncMeta.rev = put.data && put.data.rev; continue; } // jemand war schneller → nochmal
+      if (put.status !== 200) throw new Error('Speichern im Worker fehlgeschlagen (' + put.status + ').');
+      saveNow(); syncRemember(put.data.rev);
+      if (remoteChanged) render();
+      return true;
+    }
+    throw new Error('Abgleich gerade nicht möglich, versuche es gleich noch einmal.');
+  } catch (err) {
+    syncStatus = { ok: false, msg: err.message === 'Failed to fetch' ? 'Worker nicht erreichbar (offline?).' : err.message, at: syncStatus.at };
+    if (!quiet) toast('Sync: ' + syncStatus.msg);
+    return false;
+  } finally {
+    syncBusy = false;
+    if (syncAgain) { syncAgain = false; setTimeout(() => syncNow(), 500); }
+  }
+}
+function syncSoon() { if (!syncOn()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 4000); }
+// Erstes Verbinden: Server leer → hochladen; Server hat Daten → fragen, ob übernehmen oder zusammenführen
+async function syncConnect(url, key) {
+  syncMeta.url = url; syncMeta.key = key; delete syncMeta.rev; delete syncMeta.hash; delete syncMeta.ids; syncSaveMeta();
+  const { status, data: srv } = await syncFetch('GET');
+  if (status !== 200 || !srv) throw new Error('Worker antwortet nicht wie erwartet (' + status + ').');
+  if (!srv.data) { syncMeta.rev = 0; syncSaveMeta(); await syncNow(); return 'hochgeladen'; }
+  const n = (srv.data.tasks || []).length, m = (srv.data.events || []).length;
+  return new Promise(resolve => {
+    openSheet(`
+      <h3>Daten auf dem Server gefunden</h3>
+      <p style="margin:0 0 16px;font-size:14.5px">Dort liegen schon ${n} Aufgaben und ${m} Termine, z. B. von deinem anderen Gerät. Was soll mit den Daten auf diesem Gerät passieren?</p>
+      <div class="form"><div class="choice-btns">
+        <button type="button" class="btn primary" id="sc-take">Server-Daten übernehmen (empfohlen für ein neues Gerät)</button>
+        <button type="button" class="btn" id="sc-merge">Mit den Daten dieses Geräts zusammenführen</button>
+      </div></div>`, sheet => {
+      sheet.querySelector('#sc-take').onclick = () => { applyRemote(srv.data); syncRemember(srv.rev); closeSheet(); resolve('übernommen'); };
+      sheet.querySelector('#sc-merge').onclick = async () => {
+        state.updatedAt = 0; // Server-Stand hat bei Konflikten Vorrang
+        applyRemote(mergeStates(state, srv.data)); syncMeta.rev = srv.rev; syncMeta.hash = ''; syncSaveMeta();
+        closeSheet(); await syncNow(); resolve('zusammengeführt');
+      };
+    });
+  });
+}
+function syncDisconnect() { syncMeta = { device: syncMeta.device }; syncSaveMeta(); syncStatus = { ok: null, msg: '', at: 0 }; }
+// Verbindungslink: enthält Worker-Adresse und Schlüssel im #-Teil (wird nie an einen Server geschickt)
+function syncLink() {
+  const enc = btoa(unescape(encodeURIComponent(JSON.stringify({ u: syncMeta.url, k: syncMeta.key })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#verbinden=' + enc;
+}
+function parseSyncLink(text) {
+  const m = /#verbinden=([A-Za-z0-9_-]+)/.exec(text || '');
+  if (!m) return null;
+  try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); return o && o.u && o.k ? { url: o.u, key: o.k } : null; } catch (e) { return null; }
+}
+function syncStatusText() {
+  if (!syncOn()) return 'Nicht verbunden.';
+  if (syncStatus.ok === false) return '⚠︎ ' + esc(syncStatus.msg);
+  return syncStatus.at ? `Synchronisiert: ${relDay(dateKey(new Date(syncStatus.at)))}, ${fmtTime(syncStatus.at)} Uhr` : 'Noch nicht abgeglichen.';
+}
+
 // ---------------------------------------------------------------- Start
 $('#btn-settings').onclick = openSettings;
 window.addEventListener('hashchange', render);
@@ -2280,6 +2484,12 @@ let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
 if (state.pomo) tickerOn();
+// Synchronisation: beim Start, alle 30 Sekunden, beim Zurückkehren in die App und beim Verlassen
+const pendingLink = parseSyncLink(location.hash);
+if (pendingLink) { history.replaceState(null, '', location.pathname + '#heute'); setTimeout(() => openSettings(pendingLink), 300); }
+syncNow();
+setInterval(() => { if (!document.hidden) syncNow(); }, 30 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); else if (syncOn() && contentHash(state) !== syncMeta.hash) syncNow(); });
 // iCloud-Kalender: beim Start, alle 5 Minuten und beim Zurückkehren in die App aktualisieren
 syncIcal();
 setInterval(() => syncIcal(), 5 * 60 * 1000);

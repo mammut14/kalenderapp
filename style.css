@@ -699,3 +699,4 @@ body[data-route="kalender"] .total .big { font-size: 20px; }
 .list-col .task.running::after { display: none; }
 @keyframes run-around { to { --run-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .list-col .task.running { animation: none; } }
+.ical-status.good { color: var(--teal); }
