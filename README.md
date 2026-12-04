@@ -23,7 +23,7 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
   (Ja/Nein, Minuten anpassbar). Nur bei Ja zählt die Zeit in der Kategorie des Termins. Im Termin lässt sich die Antwort ändern.
   Zoom in Kalender und Logbuch: stufenlos, Knöpfe − / + in 35-%-Schritten (Klick auf die Prozentzahl setzt zurück) oder Strg + Mausrad bzw. Zwei-Finger-Zoom.
   Mit der Maus lassen sich Termine verschieben (auch auf andere Tage) und am unteren Rand verlängern/verkürzen.
-  Termine erscheinen auch in „Heute“, im Logbuch und in den Plan-Spalten. Wiederholen: nie, täglich, wöchentlich,
+  Termine erscheinen auch in „Heute“ und im Logbuch (nicht im Plan). Wiederholen: nie, täglich, wöchentlich,
   alle 2 Wochen, monatlich, jährlich oder eigen (alle N Tage/Wochen/Monate/Jahre, bei Wochen mit Wochentagen),
   optional mit Enddatum. Bei Serien: nur diesen, diesen und folgende oder alle Termine ändern/löschen.
 - **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen. Optional

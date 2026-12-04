@@ -1105,7 +1105,6 @@ VIEWS.plan = () => {
     const d = parseKey(k);
     return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
       <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
-      ${agendaOn(k).length ? `<ul class="ev-list compact">${agendaOn(k).map(eventRow).join('')}</ul>` : ''}
       <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${catPicker(state.ui.addQuest)}${posButtons()}</form>
       <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
@@ -1142,7 +1141,6 @@ VIEWS.planBind = () => {
   board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
   $('#plan-today').onclick = () => scrollBoardToToday(true);
   enableBoardDrag(board);
-  board.addEventListener('click', e => openEventFromEl(e.target.closest('.ev-row[data-ev]')));
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
     f.addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); f.querySelector('input').focus(); });
