@@ -102,7 +102,6 @@ function fmtDur(ms) {
   const h = Math.floor(m / 60), r = m % 60;
   return h + ' Std.' + (r ? ' ' + r + ' Min.' : '');
 }
-function fmtH(ms) { return (ms / 3600000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
 function fmtHM(ms) {
   const m = Math.round(ms / 60000);
   const h = Math.floor(m / 60), r = m % 60;
@@ -561,9 +560,6 @@ window.addEventListener('resize', closeCatMenu);
 document.addEventListener('scroll', e => { if (catMenu && !(e.target.closest && e.target.closest('.catmenu'))) closeCatMenu(); }, true);
 function closeSheetSilently() { if (!$('#sheet').hidden) { $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = ''; } }
 
-function questOptions(selected, emptyLabel = 'Ohne Kategorie') {
-  return `<option value="">${emptyLabel}</option>` + activeQuests().map(q => `<option value="${q.id}" ${q.id === selected ? 'selected' : ''}>${esc(q.name)}</option>`).join('');
-}
 
 // ---------------------------------------------------------------- Termine (feste Zeitblöcke)
 const EV_DEFAULT = '#7c8496';
@@ -622,7 +618,6 @@ function eventsOn(k) {
 }
 // ---------------------------------------------------------------- iCloud-Kalender (nur lesen)
 const ICAL_CACHE_KEY = 'leitstern.ical.v1';
-const ICAL_DEFAULT_COLOR = '#a78bfa';
 let extInstances = [];      // aufgeklappte Termine im Zeitfenster
 let icalStatus = { ok: null, msg: '', at: 0 };
 function icalCfg() { return state.settings.ical || null; }
@@ -867,11 +862,6 @@ function timeFromY(el, clientY, px, h0 = 0) {
   mins = Math.max(0, Math.min(23 * 60 + 45, mins));
   return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60);
 }
-function addMinutes(hhmm, m) {
-  const [h, mi] = hhmm.split(':').map(Number);
-  const t = Math.min(23 * 60 + 59, h * 60 + mi + m);
-  return pad(Math.floor(t / 60)) + ':' + pad(t % 60);
-}
 function eventRow(e) {
   const c = evColor(e);
   const k = e.day || e.date;
@@ -1103,7 +1093,6 @@ VIEWS.heuteBind = () => {
   $('#today-events')?.addEventListener('click', e => openEventFromEl(e.target.closest('[data-ev]')));
 };
 
-let planScrolled = false;
 VIEWS.plan = () => {
   const t = todayKey();
   const days = [];
@@ -1487,9 +1476,9 @@ VIEWS.fokus = () => {
   const pomoBtn = p
     ? `<button type="button" class="pomo-btn on ph-${p.phase} ${p.paused ? 'paused' : ''}" id="pomo-btn" title="Pomodoro – klicken für Anhalten, Pause, Beenden">${ICON.fokus}<span>${p.phase === 'focus' ? 'Fokus' : 'Pause'} <b data-pomo="1">${fmtClock(pomoLeft())}</b>${p.paused ? ' ‖' : ''}</span></button>`
     : `<button type="button" class="pomo-btn" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>Pomodoro</span></button>`;
-  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="spacer"></span>${pomoBtn}</div>`;
+  const top = () => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="spacer"></span>${pomoBtn}</div>`;
   if (!t) {
-    return `<div class="focus">${top('Fokus')}
+    return `<div class="focus">${top()}
       <div class="done-state">${ICON.star}</div>
       <div class="f-title">${doneToday ? 'Alles geschafft.' : 'Nichts geplant.'}</div>
       <p class="sub">${doneToday ? doneToday + (doneToday === 1 ? ' Aufgabe' : ' Aufgaben') + ' heute erledigt.' : 'Plane unter „Heute“ oder „Plan“, was du angehen willst.'}</p>
@@ -1502,7 +1491,7 @@ VIEWS.fokus = () => {
   // Notizen: eingeklappt (false), aufgeklappt (true) oder automatisch (offen, wenn es schon Notizen gibt)
   const showNotes = state.ui.focusNotes === false ? false : (state.ui.focusNotes || !!t.notes);
   return `<div class="focus" data-id="${t.id}">
-    ${top('Fokus · ' + (idx + 1) + ' von ' + queue.length)}
+    ${top()}
     ${q ? chip(q) : ''}
     <div class="f-title">${esc(t.title)}</div>
     <div class="timer" data-tracked="${t.id}" data-always="1">0:00</div>
