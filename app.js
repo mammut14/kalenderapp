@@ -1626,10 +1626,11 @@ let calStart = null; // erster Tag der Ansicht auf dem Handy (null = heute)
 function calRange() {
   const t = todayKey();
   if (!isNarrow()) return { start: calWeek || startOfWeek(t), n: 7 };
-  const n = [1, 3, 7].includes(state.ui.calDays) ? state.ui.calDays : 3;
-  return { start: n === 7 ? (calWeek || startOfWeek(t)) : (calStart || t), n };
+  return { start: calStart || t, n: 1 }; // auf dem Handy immer ein Tag, gewechselt wird per Wischen
 }
+let calSlide = 0; // Richtung der letzten Wisch-/Blätterbewegung (für die kleine Animation)
 function calShift(dir) {
+  calSlide = dir;
   const t = todayKey(), { start, n } = calRange();
   if (n === 7) calWeek = dir === 0 ? null : addDays(start, dir * 7);
   else calStart = dir === 0 ? null : addDays(start, dir * n);
@@ -1638,7 +1639,7 @@ function calShift(dir) {
 function rangeLabel(start, n) {
   if (n === 7) return weekRangeLabel(start);
   const a = parseKey(start);
-  if (n === 1) return `${WD[a.getDay()]}, ${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)}`;
+  if (n === 1) { const r = relDay(start); return `${['Heute', 'Morgen', 'Gestern'].includes(r) ? r : WD[a.getDay()]}, ${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)}`; }
   const b = parseKey(addDays(start, n - 1));
   return a.getMonth() === b.getMonth() ? `${a.getDate()}.–${b.getDate()}. ${MON[a.getMonth()].slice(0, 3)}` : `${a.getDate()}. ${MON[a.getMonth()].slice(0, 3)} – ${b.getDate()}. ${MON[b.getMonth()].slice(0, 3)}`;
 }
@@ -1668,13 +1669,12 @@ VIEWS.kalender = () => {
   <div class="cal-bar">
     <div class="row">
       <h1>Kalender</h1><span class="spacer"></span>
-      <div class="seg" id="cal-days">${[[1, 'Tag'], [3, '3 Tage'], [7, 'Woche']].map(([v, l]) => `<button data-days="${v}" class="${n === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
     </div>
     <div class="row">
       <div class="range"><button class="btn small ghost icon" data-wk="-1" aria-label="Zurück">${ICON.left}</button><span>${rangeLabel(w, n)}</span><button class="btn small ghost icon" data-wk="1" aria-label="Weiter">${ICON.right}</button></div>
-      <button class="btn small ${days.includes(t) ? 'ghost' : ''}" data-wk="0">Heute</button>
       <span class="spacer"></span>
-      <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
+      <button class="btn small ${days.includes(t) ? 'ghost' : ''}" data-wk="0">Heute</button>
     </div>
   </div>` : `
   <div class="page-head">
@@ -1698,13 +1698,11 @@ VIEWS.kalenderBind = () => {
   const t = todayKey();
   const { start: w, n } = calRange();
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => calShift(+b.dataset.wk));
-  $('#cal-days')?.addEventListener('click', e => {
-    const b = e.target.closest('[data-days]'); if (!b) return;
-    state.ui.calDays = +b.dataset.days; calStart = null; calWeek = null; save(); render(); scrollCal();
-  });
   bindLogbook($('#cal'));
   bindZoom('cal', $('#cal'));
   bindSwipe($('#cal'), dir => calShift(dir));
+  if (calSlide && isNarrow()) { const g = $('.cal-grid'); g.classList.add(calSlide > 0 ? 'slide-next' : 'slide-prev'); }
+  calSlide = 0;
   $('#new-event').onclick = () => openEventSheet(null, { date: t >= w && t < addDays(w, n) ? t : w });
   // Jetzt-Linie über alle Spalten, unter der Kopfzeile
   if (t >= w && t < addDays(w, n)) {

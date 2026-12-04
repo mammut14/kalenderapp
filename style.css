@@ -783,3 +783,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   .days-chart { margin-top: 12px; }
   .weeks-avg .v { font-size: 22px; }
 }
+/* Tageswechsel per Wischen: kurze Gleitbewegung */
+.cal-grid.slide-next { animation: cal-next .22s ease-out; }
+.cal-grid.slide-prev { animation: cal-prev .22s ease-out; }
+@keyframes cal-next { from { transform: translateX(40px); opacity: .3; } }
+@keyframes cal-prev { from { transform: translateX(-40px); opacity: .3; } }
+.cal.narrow { touch-action: pan-y pinch-zoom; }
