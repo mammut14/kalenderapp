@@ -650,3 +650,19 @@ body.dragging .board { scroll-snap-type: none; }
 }
 .ev.dragging-ev { z-index: 20; opacity: .9; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); transition: none; }
 body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select: none; }
+
+/* Termine im Rückblick zählen: „Stattgefunden?“ */
+.att-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+.att {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-left: 3px solid var(--qc);
+}
+.att-main { flex: 1 1 180px; display: grid; gap: 2px; min-width: 0; }
+.att-main b { font-weight: 500; font-size: 14.5px; }
+.att-main span { font-size: 12.5px; color: var(--text-2); }
+.att-act { display: flex; align-items: center; gap: 6px; }
+.att-min { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-3); }
+.att-min input { width: 58px; padding: 5px 6px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-size: 14px; text-align: center; }
+.track-row { flex-wrap: wrap; }
+.track-row .muted { font-size: 12.5px; }
+.att-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--text-2); padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }

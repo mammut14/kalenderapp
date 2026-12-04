@@ -17,6 +17,8 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 - **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt; Start und Ende jeweils mit Datum und
   Uhrzeit, also auch über mehrere Tage) als volle Blöcke und die
   tatsächlich gearbeitete Zeit schraffiert. Auf eine freie Uhrzeit tippen oder „+ Termin“ legt einen Termin an.
+  „Im Rückblick zählen“ am Termin (auch bei Serien): Nach dem Termin fragt Leitstern in „Heute“ „Stattgefunden?“
+  (Ja/Nein, Minuten anpassbar). Nur bei Ja zählt die Zeit in der Kategorie des Termins. Im Termin lässt sich die Antwort ändern.
   Mit der Maus lassen sich Termine verschieben (auch auf andere Tage) und am unteren Rand verlängern/verkürzen.
   Termine erscheinen auch in „Heute“, im Logbuch und in den Plan-Spalten. Wiederholen: nie, täglich, wöchentlich,
   alle 2 Wochen, monatlich, jährlich oder eigen (alle N Tage/Wochen/Monate/Jahre, bei Wochen mit Wochentagen),

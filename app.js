@@ -15,6 +15,7 @@ function freshState() {
     sessions: [],
     running: null,
     reviews: {},
+    attend: {},
     events: [],
     ui: { todayMode: 'liste', addPos: 'top', addQuest: '' },
   };
@@ -28,6 +29,7 @@ function load() {
     s.settings = Object.assign(freshState().settings, s.settings);
     s.ui = Object.assign(freshState().ui, s.ui);
     if (!Array.isArray(s.events)) s.events = [];
+    if (!s.attend || typeof s.attend !== 'object') s.attend = {};
     s.settings.pomo = Object.assign({ focus: 25, brk: 5 }, s.settings.pomo);
     if (!s.settings.themeV2) { s.settings.theme = 'dark'; s.settings.themeV2 = true; }
     return s;
@@ -133,11 +135,13 @@ function overlap(s, from, to) { return Math.max(0, Math.min(sessionEnd(s), to) -
 function rangeMs(fromKey, toKeyExcl, filter = () => true) {
   const from = parseKey(fromKey).getTime(), to = parseKey(toKeyExcl).getTime();
   return allSessions().reduce((a, s) => {
-    const t = taskById(s.taskId);
+    const t = sessTask(s);
     return filter(t, s) ? a + overlap(s, from, to) : a;
   }, 0);
 }
 const isCatTask = t => !!(t && t.questId && questById(t.questId));
+// Zu einer Sitzung gehörende Aufgabe – bei besuchten Terminen ein Ersatzobjekt mit deren Kategorie
+function sessTask(s) { return s.ev ? { questId: s.questId, title: s.title, ev: true } : taskById(s.taskId); }
 
 // Unerledigte Aufgaben vergangener Tage wandern automatisch auf heute.
 function rollOver() {
@@ -611,6 +615,77 @@ function openExtSheet(e) {
   sheet => { sheet.querySelector('#ext-ok').onclick = closeSheet; });
 }
 
+// ---------------------------------------------------------------- Termine im Rückblick zählen („Stattgefunden?“)
+// e.track = true, e.trackFrom = 'YYYY-MM-DD' (erst ab diesem Tag fragen). state.attend['id|datum'] = { yes, sessionId }
+const attKey = (e, date) => (e.occurrenceOf || e.id) + '|' + date;
+function pendingAttendance() {
+  const now = Date.now(), t = todayKey();
+  const out = [];
+  for (let i = 30; i >= 0; i--) {
+    const k = addDays(t, -i);
+    for (const e of eventsOn(k)) {
+      if (!e.track || e.date !== k) continue;
+      if (e.trackFrom && k < e.trackFrom) continue;
+      const [, en] = evMs(e);
+      if (en > now) continue;
+      if (state.attend[attKey(e, e.date)]) continue;
+      out.push(e);
+    }
+  }
+  return out;
+}
+function recordAttendance(e, yes, minutes) {
+  const series = findEvent(e.occurrenceOf || e.id);
+  const key = attKey(e, e.date);
+  const rec = { yes, at: Date.now() };
+  if (yes) {
+    const [st] = evMs(e);
+    const sess = { id: uid(), ev: true, eventId: series ? series.id : e.id, questId: e.questId || null, title: e.title, start: st, end: st + Math.max(1, minutes) * 60000 };
+    state.sessions.push(sess);
+    rec.sessionId = sess.id; rec.minutes = minutes;
+  }
+  state.attend[key] = rec;
+  save();
+}
+function resetAttendance(e) {
+  const key = attKey(e, e.date), rec = state.attend[key];
+  if (!rec) return;
+  if (rec.sessionId) state.sessions = state.sessions.filter(x => x.id !== rec.sessionId);
+  delete state.attend[key];
+  save();
+}
+function attendanceCard() {
+  const list = pendingAttendance();
+  if (!list.length) return '';
+  return `<h2>Stattgefunden? · ${list.length}</h2>
+    <ul class="att-list" id="att-list">${list.map(e => {
+      const [st, en] = evMs(e);
+      const mins = Math.round((en - st) / 60000);
+      const q = e.questId && questById(e.questId);
+      return `<li class="att" data-ev="${e.id}" data-date="${e.date}" style="--qc:${evColor(e)}">
+        <div class="att-main"><b>${esc(e.title)}</b><span>${relDay(e.date)}, ${e.start} – ${e.end}${q ? ' · ' + esc(q.name) : ''}</span></div>
+        <div class="att-act">
+          <label class="att-min" title="Gezählte Minuten"><input type="number" min="1" max="1440" inputmode="numeric" value="${mins}" aria-label="Minuten"> Min.</label>
+          <button type="button" class="btn small" data-att="no">Nein</button>
+          <button type="button" class="btn small primary" data-att="yes">Ja</button>
+        </div></li>`;
+    }).join('')}</ul>`;
+}
+function bindAttendance() {
+  const box = $('#att-list'); if (!box) return;
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-att]'); if (!b) return;
+    const li = b.closest('.att');
+    const series = findEvent(li.dataset.ev); if (!series) return;
+    const occ = eventsOn(li.dataset.date).find(x => (x.occurrenceOf || x.id) === series.id && x.date === li.dataset.date) || series;
+    const yes = b.dataset.att === 'yes';
+    const minutes = parseInt(li.querySelector('input').value, 10) || 0;
+    recordAttendance(occ, yes, minutes);
+    render();
+    toast(yes ? `${fmtHM(minutes * 60000)} im Rückblick gezählt` : 'Nicht gezählt', 'Rückgängig', () => { resetAttendance(occ); render(); });
+  });
+}
+
 function findEvent(id) { return (state.events || []).find(e => e.id === id); }
 function openEventFromEl(el) {
   if (el && el.dataset.ev && el.dataset.ev.startsWith('ext:')) { const x = findExt(el.dataset.ev); if (x) openExtSheet(x); return; }
@@ -640,7 +715,7 @@ function evColor(e) { if (e.ext) return icalCfg()?.color || ICAL_DEFAULT_COLOR; 
 // Überschneiden sich beide, liegen Termine links und erfasste Zeit rechts daneben.
 function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
   const evs = agendaOn(k).filter(e => !e.allDay).map(e => ({ e, r: e.ext ? [e.startMs, e.endMs] : evMs(e) })).filter(x => x.r[1] > fromMs && x.r[0] < toMs);
-  const sess = allSessions().filter(s => overlap(s, fromMs, toMs) > 0);
+  const sess = allSessions().filter(s => !s.ev && overlap(s, fromMs, toMs) > 0); // besuchte Termine sind schon als Termin sichtbar
   const hit = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
   // Spuren für sich überschneidende Termine
   const lanesEnd = [];
@@ -851,6 +926,7 @@ VIEWS.heute = () => {
   </div></div>
   <div class="today-grid" data-mode="${mode}">
     <div class="list-col">
+      ${attendanceCard()}
       ${agendaOn(k).length ? `<h2>Termine heute</h2><ul class="ev-list" id="today-events">${agendaOn(k).map(eventRow).join('')}</ul>` : ''}
       <h2>Aufgaben</h2>
       ${cats.length ? `<div class="filters" id="filters" role="group" aria-label="Nach Kategorie filtern">
@@ -917,6 +993,7 @@ VIEWS.heuteBind = () => {
     state.ui.filter = b.dataset.f; save(); render();
   });
   $('#add-time').addEventListener('click', () => openAddTimeSheet());
+  bindAttendance();
   $('#fold-todo').addEventListener('toggle', e => { state.ui.todoOpen = e.target.open; save(); });
   $('#todo-add').addEventListener('submit', e => {
     e.preventDefault();
@@ -1362,7 +1439,7 @@ VIEWS.kategorien = () => {
   const w = startOfWeek(todayKey());
   const card = q => {
     const week = rangeMs(w, addDays(w, 7), t => t && t.questId === q.id);
-    const total = state.sessions.filter(s => taskById(s.taskId)?.questId === q.id).reduce((a, s) => a + s.end - s.start, 0)
+    const total = state.sessions.filter(s => sessTask(s)?.questId === q.id).reduce((a, s) => a + s.end - s.start, 0)
       + (state.running && taskById(state.running.taskId)?.questId === q.id ? Date.now() - state.running.start : 0);
     const open = state.tasks.filter(t => t.questId === q.id && !t.done).length;
     const done = state.tasks.filter(t => t.questId === q.id && t.done).length;
@@ -1668,6 +1745,13 @@ function openSessionSheet(s) {
   });
 }
 
+function attStatusHtml(ev, occDate) {
+  if (!ev || !ev.track || !occDate) return '';
+  const rec = state.attend[ev.id + '|' + occDate];
+  if (!rec) return '';
+  return `<div class="att-status">${rec.yes ? `✓ Stattgefunden · ${fmtHM((rec.minutes || 0) * 60000)} im Rückblick gezählt` : '✕ Nicht stattgefunden · nicht gezählt'}
+    <button type="button" class="btn small ghost" id="att-reset">Ändern</button></div>`;
+}
 function openEventSheet(ev, defaults = {}) {
   const isNew = !ev;
   const recurring = !isNew && isRecurring(ev);
@@ -1708,6 +1792,8 @@ function openEventSheet(ev, defaults = {}) {
       </div>
       </div>
       <div class="field-like"><span>Kategorie</span>${catPicker(ev ? ev.questId : (state.ui.addQuest || ''), { id: 'ev-cat', cls: 'wide' })}</div>
+      <label class="check-row track-row"><input type="checkbox" name="track" ${ev?.track ? 'checked' : ''}> Im Rückblick zählen <span class="muted">(nach dem Termin fragt Leitstern, ob er stattgefunden hat)</span></label>
+      ${attStatusHtml(ev, occDate)}
       <label>Notizen<textarea name="notes" placeholder="Ort, Details…">${esc(ev?.notes)}</textarea></label>
       <div class="choice" id="ev-choice" hidden>
         <p id="ev-choice-q"></p>
@@ -1722,6 +1808,8 @@ function openEventSheet(ev, defaults = {}) {
     </form>`, sheet => {
     const f = sheet.querySelector('#ev-form');
     const el = f.elements;
+    const ar = sheet.querySelector('#att-reset');
+    if (ar) ar.onclick = () => { resetAttendance({ ...ev, date: occDate, occurrenceOf: ev.id }); closeSheet(); toast('Frage „Stattgefunden?“ erscheint wieder in Heute'); };
     let weekdays = r.weekdays.slice();
     // Beginn verschieben -> Ende behält die Dauer
     const toMin = x => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
@@ -1794,7 +1882,9 @@ function openEventSheet(ev, defaults = {}) {
       const newDate = el.date.value || date;
       let st = el.start.value, en = el.end.value, newEndDate = el.endDate.value || newDate;
       if (endMs() <= startMs()) { const e1 = startMs() + 30 * 60000; newEndDate = dateKey(new Date(e1)); en = fmtTime(e1); }
-      const base = { title, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: el.notes.value };
+      const track = el.track.checked;
+      const base = { title, start: st, end: en, questId: sheet.querySelector('#ev-cat').dataset.value || null, notes: el.notes.value, track,
+        trackFrom: track ? (ev && ev.track && ev.trackFrom ? ev.trackFrom : todayKey()) : null };
       const repeat = readRepeat();
       const spanDays = Math.max(0, dayNum(newEndDate) - dayNum(newDate));
       if (isNew) { state.events.push({ id: uid(), ...base, date: newDate, endDate: newEndDate, repeat, exceptions: [] }); return finish('Termin eingetragen'); }
