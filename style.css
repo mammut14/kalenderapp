@@ -642,3 +642,11 @@ body.dragging .board { scroll-snap-type: none; }
 /* To-Do-Liste */
 .t-badge { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 99px; padding: 1px 7px; flex: none; }
 .todo-fold .add-task { margin-bottom: 2px; }
+
+/* Termine mit der Maus verschieben */
+@media (hover: hover) {
+  .ev:not(.ext) { cursor: grab; }
+  .ev:not(.ext)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+}
+.ev.dragging-ev { z-index: 20; opacity: .9; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); transition: none; }
+body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select: none; }

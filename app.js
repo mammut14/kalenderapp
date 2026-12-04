@@ -287,6 +287,7 @@ function render() {
   const view = $('#view');
   const keepScroll = rendered === r ? window.scrollY : 0;
   const logScroll = $('.log-scroll')?.scrollTop;
+  const calScroll = $('#cal') ? [$('#cal').scrollTop, $('#cal').scrollLeft] : null;
   // Fokus auf Eingabefeldern merken (z. B. Notizen im Fokus-Modus)
   const active = document.activeElement;
   const activeId = active && active.id && view.contains(active) ? active.id : null;
@@ -299,6 +300,7 @@ function render() {
   if (rendered === r) {
     window.scrollTo(0, keepScroll);
     if (logScroll != null && $('.log-scroll')) $('.log-scroll').scrollTop = logScroll;
+    if (calScroll && $('#cal')) { $('#cal').scrollTop = calScroll[0]; $('#cal').scrollLeft = calScroll[1]; }
   } else {
     window.scrollTo(0, 0);
     scrollLogToNow();
@@ -717,8 +719,93 @@ function logbook(k) {
   return `<div class="timeline" data-day="${k}">${hours}${isToday ? `<div class="now" data-px="${hp}"></div>` : ''}${blocks}</div>`;
 }
 
+// ---------------------------------------------------------------- Termine mit der Maus verschieben / Länge ändern
+let evDragJustEnded = false;
+function enableEventDrag(root) {
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    const el = e.target.closest('.ev[data-ev]');
+    if (!el || el.classList.contains('ext')) return; // iCloud-Termine sind nur zum Lesen
+    const ev = findEvent(el.dataset.ev);
+    if (!ev) return;
+    const occ = eventsOn(el.dataset.date).find(x => x.id === ev.id && x.date === el.dataset.date) || ev;
+    const [st0, en0] = evMs(occ);
+    const area0 = el.parentElement;
+    const isCal = area0.classList.contains('cal-col');
+    const px = isCal ? CAL_PX : hourPx(), h0 = isCal ? CAL_H0 : 0;
+    const r = el.getBoundingClientRect();
+    const resize = e.clientY > r.bottom - 7;           // unterer Rand: Länge ändern
+    const grabMin = (e.clientY - r.top) / px * 60;      // wo im Block gegriffen wurde
+    const scroller = root.querySelector('#cal') || (root.id === 'cal' ? root : root.querySelector('.log-scroll'));
+    let started = false, last = null, area = area0;
+    const x0 = e.clientX, y0 = e.clientY;
+    const snap = m => Math.round(m / 15) * 15;
+    const minsAt = (a, y) => (y - a.getBoundingClientRect().top) / px * 60 + h0 * 60;
+
+    const move = ev2 => {
+      if (!started) {
+        if (Math.hypot(ev2.clientX - x0, ev2.clientY - y0) < 5) return;
+        started = true;
+        el.classList.add('dragging-ev');
+        document.body.classList.add('ev-dragging');
+        if (!resize) Object.assign(el.style, { left: '3px', width: 'calc(100% - 6px)' });
+      }
+      ev2.preventDefault();
+      // Autoscroll am Rand
+      if (scroller) {
+        const sr = scroller.getBoundingClientRect();
+        if (ev2.clientY < sr.top + 40) scroller.scrollTop -= 12; else if (ev2.clientY > sr.bottom - 40) scroller.scrollTop += 12;
+        if (ev2.clientX < sr.left + 60) scroller.scrollLeft -= 12; else if (ev2.clientX > sr.right - 40) scroller.scrollLeft += 12;
+      }
+      if (resize) {
+        const dayStart = dtMs(area0.dataset.day, '00:00');
+        const endMin = Math.max(snap(minsAt(area0, ev2.clientY)), (st0 - dayStart) / 60000 + 15);
+        const newEnd = dayStart + endMin * 60000;
+        last = { start: st0, end: newEnd };
+        el.style.height = Math.max(16, (newEnd - Math.max(st0, dayStart + h0 * 36e5)) / 36e5 * px) + 'px';
+      } else {
+        el.style.pointerEvents = 'none';
+        const under = document.elementFromPoint(ev2.clientX, ev2.clientY);
+        el.style.pointerEvents = '';
+        const target = under && under.closest(isCal ? '.cal-col[data-day]' : '.timeline[data-day]');
+        if (target && target !== area) { target.appendChild(el); area = target; }
+        const startMin = Math.max(0, Math.min(24 * 60 - 15, snap(minsAt(area, ev2.clientY) - grabMin)));
+        const newStart = dtMs(area.dataset.day, '00:00') + startMin * 60000;
+        last = { start: newStart, end: newStart + (en0 - st0) };
+        el.style.top = ((startMin - h0 * 60) * px / 60) + 'px';
+      }
+      const sm = el.querySelector('small');
+      const label = `${fmtTime(last.start)} – ${fmtTime(last.end)}`;
+      if (sm) sm.textContent = label; else el.title = label;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('ev-dragging');
+      if (!started || !last) return;
+      evDragJustEnded = true; setTimeout(() => { evDragJustEnded = false; }, 0);
+      if (last.start === st0 && last.end === en0) { render(); return; }
+      const data = { date: dateKey(new Date(last.start)), start: fmtTime(last.start), endDate: dateKey(new Date(last.end)), end: fmtTime(last.end) };
+      if (isRecurring(ev)) {
+        // Bei einer Serie nur dieses eine Vorkommen verschieben
+        ev.exceptions = [...(ev.exceptions || []), occ.date];
+        state.events.push({ ...JSON.parse(JSON.stringify(ev)), id: uid(), ...data, repeat: { freq: 'none' }, exceptions: [] });
+        toast('Nur dieser Termin der Serie wurde verschoben');
+      } else {
+        Object.assign(ev, data);
+        toast(resize ? `Termin endet jetzt um ${data.end}` : `Verschoben auf ${relDay(data.date)}, ${data.start}`);
+      }
+      save(); render();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+}
+
 function bindLogbook(root) {
+  enableEventDrag(root);
   root.addEventListener('click', e => {
+    if (evDragJustEnded) { evDragJustEnded = false; e.stopPropagation(); return; }
     const ev = e.target.closest('[data-ev]');
     if (ev) { openEventFromEl(ev); return; }
     const b = e.target.closest('[data-sess]');
