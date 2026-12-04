@@ -918,3 +918,4 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .scroll-ind.drag { cursor: grabbing; }
 @media (pointer: coarse) { .scroll-ind { width: 28px; } .scroll-ind i { width: 5px; } }
 .board { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 55%, transparent) transparent; } /* waagerecht am Laptop weiter sichtbar */
+@media (pointer: coarse) { .scroll-ind { display: none !important; } }

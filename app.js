@@ -2666,6 +2666,7 @@ if (state.pomo) tickerOn();
 // Ein dünner Strich fester Länge zeigt die Position an. Er läuft nur im sichtbaren Bereich
 // zwischen Kopfzeile und Menüleiste und blendet sich kurz nach dem Scrollen wieder aus.
 (function scrollIndicator() {
+  if (matchMedia('(pointer: coarse)').matches) return; // auf dem iPhone/Touch kein Scroll-Strich
   const THUMB = 44;
   const ind = document.createElement('div');
   ind.className = 'scroll-ind';
