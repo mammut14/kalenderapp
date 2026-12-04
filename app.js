@@ -1759,7 +1759,12 @@ VIEWS.kalenderBind = () => {
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => calShift(+b.dataset.wk));
   bindLogbook($('#cal'));
   bindZoom('cal', $('#cal'));
-  if (isNarrow()) bindDayPager(); else bindSwipe($('#cal'), dir => calShift(dir));
+  if (isNarrow()) {
+    bindDayPager();
+    // Datumsleiste liegt durchsichtig über dem Kalender: oben so viel Platz lassen, wie sie hoch ist
+    const mh = $('.mcal-head'), c = $('#cal');
+    if (mh && c) { const h = mh.offsetHeight; if (c.style.paddingTop !== h + 'px') { const st = c.scrollTop; c.style.paddingTop = h + 'px'; c.scrollTop = st; } }
+  } else bindSwipe($('#cal'), dir => calShift(dir));
   // Wochenleiste: Tag antippen, wischen = Woche wechseln
   const wk = $('#mcal-week');
   if (wk) {

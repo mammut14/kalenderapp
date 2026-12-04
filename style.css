@@ -863,3 +863,16 @@ html[data-standalone] main { padding-bottom: calc(var(--tabbar-h) + env(safe-are
 .mcal-track { display: grid; grid-template-columns: repeat(3, 1fr); width: 300%; transform: translateX(-33.3333%); will-change: transform; }
 .mcal-track .cal-col { min-width: 0; }
 .cal.narrow #cal-now-wrap { transition: opacity .15s; }
+
+/* Handy-Kalender: Datumsleiste durchsichtig über der Zeitleiste (Termine scheinen beim Scrollen durch) */
+@media (max-width: 699px) {
+  body[data-route="kalender"] main { position: relative; }
+  body[data-route="kalender"] .mcal-head {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 8;
+    background: color-mix(in srgb, var(--bg) 58%, transparent);
+    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    border-bottom-color: color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  body[data-route="kalender"] .mcal-day { border-top-color: color-mix(in srgb, var(--line) 60%, transparent); }
+  body[data-route="kalender"] .cal.narrow { height: 100%; }
+}
