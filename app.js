@@ -183,7 +183,7 @@ function stopTimer() {
   const r = state.running;
   if (!r) return;
   const end = Date.now();
-  if (end - r.start >= 5000) state.sessions.push({ id: uid(), taskId: r.taskId, start: r.start, end });
+  if (end - r.start >= 500) state.sessions.push({ id: uid(), taskId: r.taskId, start: r.start, end });
   state.running = null;
   save();
 }
