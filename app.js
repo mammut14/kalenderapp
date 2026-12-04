@@ -378,53 +378,61 @@ function tick() {
   } else document.title = 'Leitstern';
 }
 // ---------------------------------------------------------------- Zoom (Kalender und Logbuch)
-const ZOOM_STEPS = [0.35, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
-function zoomOf(which) { const z = state.ui['zoom_' + which]; return ZOOM_STEPS.includes(z) ? z : 1; }
+// Stufenloser Zoom: Faktor zwischen ZOOM_MIN und ZOOM_MAX
+const ZOOM_MIN = 0.35, ZOOM_MAX = 6;
+function zoomOf(which) { const z = +state.ui['zoom_' + which]; return z > 0 ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1; }
 function hourPx() { return 48 * zoomOf('log'); }
 function calPx() { return 46 * zoomOf('cal'); }
 function zoomControls(which) {
-  const z = zoomOf(which), i = ZOOM_STEPS.indexOf(z);
+  const z = zoomOf(which);
   return `<div class="zoom" data-zoom="${which}" role="group" aria-label="Zoom">
-    <button type="button" class="btn small ghost icon" data-zstep="-1" ${i === 0 ? 'disabled' : ''} aria-label="Herauszoomen" title="Herauszoomen (Strg + Mausrad)">−</button>
+    <button type="button" class="btn small ghost icon" data-zstep="-1" ${z <= ZOOM_MIN ? 'disabled' : ''} aria-label="Herauszoomen" title="Herauszoomen (Strg + Mausrad)">−</button>
     <button type="button" class="zoom-val" data-zstep="0" title="Zoom zurücksetzen">${Math.round(z * 100)} %</button>
-    <button type="button" class="btn small ghost icon" data-zstep="1" ${i === ZOOM_STEPS.length - 1 ? 'disabled' : ''} aria-label="Hineinzoomen" title="Hineinzoomen (Strg + Mausrad)">+</button>
+    <button type="button" class="btn small ghost icon" data-zstep="1" ${z >= ZOOM_MAX ? 'disabled' : ''} aria-label="Hineinzoomen" title="Hineinzoomen (Strg + Mausrad)">+</button>
   </div>`;
 }
-// Zoomt und hält dabei die Uhrzeit unter dem Mauszeiger (oder in der Mitte) an derselben Stelle
-function setZoom(which, dir, clientY) {
+// Setzt den Zoom und hält die Uhrzeit unter dem Mauszeiger (oder in der Mitte) an derselben Stelle
+function setZoomTo(which, z, clientY) {
+  z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+  const old = zoomOf(which);
+  if (Math.abs(z - old) < 0.001) return;
   const box = which === 'cal' ? $('#cal') : $('.log-scroll');
   const oldPx = which === 'cal' ? calPx() : hourPx();
-  const i = ZOOM_STEPS.indexOf(zoomOf(which));
-  const ni = dir === 0 ? ZOOM_STEPS.indexOf(1) : Math.max(0, Math.min(ZOOM_STEPS.length - 1, i + dir));
-  if (ni === i) return;
   let anchorHours = null, offset = 0;
+  const headH = () => (which === 'cal' ? ($('.cal-head')?.offsetHeight || 0) : 0);
   if (box) {
     const r = box.getBoundingClientRect();
-    const head = which === 'cal' ? ($('.cal-head')?.offsetHeight || 0) : 0;
-    offset = (clientY != null ? clientY - r.top : r.height / 2);
-    anchorHours = (box.scrollTop + offset - head) / oldPx;
+    offset = clientY != null ? clientY - r.top : r.height / 2;
+    anchorHours = (box.scrollTop + offset - headH()) / oldPx;
   }
-  state.ui['zoom_' + which] = ZOOM_STEPS[ni];
-  save(); render();
+  state.ui['zoom_' + which] = Math.round(z * 1000) / 1000;
+  render();
   const nb = which === 'cal' ? $('#cal') : $('.log-scroll');
-  if (nb && anchorHours != null) {
-    const head = which === 'cal' ? ($('.cal-head')?.offsetHeight || 0) : 0;
-    nb.scrollTop = Math.max(0, anchorHours * (which === 'cal' ? calPx() : hourPx()) + head - offset);
-  }
+  if (nb && anchorHours != null) nb.scrollTop = Math.max(0, anchorHours * (which === 'cal' ? calPx() : hourPx()) + headH() - offset);
+  clearTimeout(setZoomTo.t); setZoomTo.t = setTimeout(save, 300);
+}
+function setZoom(which, dir, clientY) {
+  if (dir === 0) return setZoomTo(which, 1, clientY);
+  setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.15 : 1 / 1.15), clientY);
 }
 function bindZoom(which, scrollBox) {
   document.querySelectorAll(`.zoom[data-zoom="${which}"] [data-zstep]`).forEach(b => b.onclick = () => setZoom(which, +b.dataset.zstep));
   if (!scrollBox) return;
-  let acc = 0;
   scrollBox.addEventListener('wheel', e => {
     if (!e.ctrlKey && !e.metaKey) return;        // Strg + Mausrad bzw. Zwei-Finger-Zoom auf dem Touchpad
     e.preventDefault();
-    acc += e.deltaY;
-    if (Math.abs(acc) < 40) return;
-    const dir = acc < 0 ? 1 : -1; acc = 0;
-    setZoom(which, dir, e.clientY);
+    // Mausrad (große Sprünge) und Touchpad (viele kleine) gleich weich behandeln; pro Bild nur einmal neu zeichnen
+    const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomQueue.factor *= Math.exp(-d * 0.0022);
+    zoomQueue.which = which; zoomQueue.y = e.clientY;
+    if (!zoomQueue.raf) zoomQueue.raf = requestAnimationFrame(() => {
+      const q = zoomQueue; q.raf = 0;
+      const f = q.factor; q.factor = 1;
+      setZoomTo(q.which, zoomOf(q.which) * f, q.y);
+    });
   }, { passive: false });
 }
+const zoomQueue = { factor: 1, raf: 0, which: 'cal', y: 0 };
 function scheduleTick() {
   tick();
   let delay = 1000;
