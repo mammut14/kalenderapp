@@ -1717,7 +1717,7 @@ VIEWS.kalender = () => {
   const H = CAL_H1 - CAL_H0, px = calPx();
   let times = '', lines = '';
   for (let h = CAL_H0; h <= CAL_H1; h++) {
-    if (h > CAL_H0 && h < CAL_H1) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h)}:00</span>`;
+    if ((h > CAL_H0 && h < CAL_H1) || (narrow && h === CAL_H1)) times += `<span style="top:${(h - CAL_H0) * px}px">${pad(h % 24)}:00</span>`;
     lines += `<div class="cal-line" style="top:${(h - CAL_H0) * px}px"></div>`;
   }
   const heads = days.map(k => {
