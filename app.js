@@ -1270,7 +1270,7 @@ function pomoTick() {
   if (pill) {
     const show = !!p && route() !== 'fokus';
     pill.hidden = !show;
-    if (show) { pill.className = 'pomo-pill ' + p.phase + (p.paused ? ' paused' : ''); pill.textContent = (p.phase === 'focus' ? 'Fokus ' : 'Pause ') + fmtClock(pomoLeft()); }
+    if (show) { pill.className = 'pomo-pill ph-' + p.phase + (p.paused ? ' paused' : ''); pill.textContent = (p.phase === 'focus' ? 'Fokus ' : 'Pause ') + fmtClock(pomoLeft()); }
   }
 }
 // Zeitgeber in einem Web Worker: läuft im Hintergrund zuverlässiger als setInterval im Tab
@@ -1329,7 +1329,7 @@ let popTimer;
 function showPomoPop(title, body, phase) {
   let el = $('#pomo-pop');
   if (!el) { el = document.createElement('div'); el.id = 'pomo-pop'; el.setAttribute('role', 'alertdialog'); document.body.appendChild(el); }
-  el.className = 'pomo-pop ' + phase;
+  el.className = 'pomo-pop ph-' + phase;
   el.innerHTML = `<div class="pp-dot"></div><div class="pp-text"><b>${esc(title)}</b><span>${esc(body)}</span></div><button type="button">OK</button>`;
   el.querySelector('button').onclick = () => el.classList.remove('show');
   requestAnimationFrame(() => el.classList.add('show'));
@@ -1382,7 +1382,7 @@ VIEWS.fokus = () => {
   const queue = focusQueue();
   const doneToday = tasksOn(todayKey()).filter(x => x.done).length;
   const p = state.pomo, c = pomoCfg();
-  const pomoBtn = `<button type="button" class="pomo-btn ${p ? 'on ' + p.phase : ''}" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>${p ? (p.phase === 'focus' ? 'Fokus' : 'Pause') + ' · ' + c.focus + '/' + c.brk : 'Pomodoro'}</span></button>`;
+  const pomoBtn = `<button type="button" class="pomo-btn ${p ? 'on ph-' + p.phase : ''}" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>${p ? (p.phase === 'focus' ? 'Fokus' : 'Pause') + ' · ' + c.focus + '/' + c.brk : 'Pomodoro'}</span></button>`;
   const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span>${pomoBtn}</div>`;
   const pomoBlock = () => `
     <div class="timer ${p.phase === 'break' ? 'brk' : ''}" data-pomo="1">${fmtClock(pomoLeft())}</div>
