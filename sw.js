@@ -1,10 +1,10 @@
 // Service Worker: hält die App offline verfügbar. Bei Änderungen VERSION erhöhen.
-const VERSION = 'leitstern-v19';
+const VERSION = 'leitstern-v20';
 const FILES = ['./', './index.html', './style.css', './app.js', './ics.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -14,10 +14,11 @@ self.addEventListener('activate', e => {
 });
 
 // Netzwerk zuerst (damit Updates sofort ankommen), sonst Cache.
+// cache: 'no-cache' fragt immer beim Server nach, statt eine alte Kopie aus dem Browser-Cache zu nehmen.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then(res => {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(e.request, copy));

@@ -1978,6 +1978,17 @@ setInterval(() => syncIcal(), 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - icalStatus.at > 60 * 1000) syncIcal(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service Worker:', err));
+  // Neue Versionen automatisch übernehmen: Service Worker ohne Browser-Cache prüfen und bei einem Update einmal neu laden.
+  // Die Daten (localStorage) bleiben dabei unverändert.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true; saveNow(); location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(err => console.warn('Service Worker:', err));
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
