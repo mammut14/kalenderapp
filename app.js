@@ -124,14 +124,21 @@ function backlog() { return state.tasks.filter(t => !t.date && !t.done).sort((a,
 function sessionEnd(s) { return s.end ?? Date.now(); }
 function allSessions() {
   const list = state.sessions.slice();
-  if (state.running) list.push({ id: 'live', taskId: state.running.taskId, start: state.running.start, end: null, live: true });
+  if (state.running) list.push({ id: 'live', taskId: state.running.taskId, start: state.running.start, end: null, live: true, pauses: state.running.pauses });
   return list;
 }
 function trackedMs(taskId) {
-  return allSessions().filter(s => s.taskId === taskId).reduce((a, s) => a + (sessionEnd(s) - s.start), 0);
+  return allSessions().filter(s => s.taskId === taskId).reduce((a, s) => a + overlap(s, -Infinity, Infinity), 0);
 }
 // Anteil einer Sitzung innerhalb eines Zeitfensters
-function overlap(s, from, to) { return Math.max(0, Math.min(sessionEnd(s), to) - Math.max(s.start, from)); }
+// Arbeitszeit einer Sitzung innerhalb eines Zeitfensters (kurze Pausen in s.pauses werden abgezogen)
+function rawOverlap(a, b, from, to) { return Math.max(0, Math.min(b, to) - Math.max(a, from)); }
+function overlap(s, from, to) {
+  let ms = rawOverlap(s.start, sessionEnd(s), from, to);
+  if (s.pauses) for (const [a, b] of s.pauses) ms -= rawOverlap(a, b, from, to);
+  return Math.max(0, ms);
+}
+function pauseMs(s) { return (s.pauses || []).reduce((a, [x, y]) => a + (y - x), 0); }
 function rangeMs(fromKey, toKeyExcl, filter = () => true) {
   const from = parseKey(fromKey).getTime(), to = parseKey(toKeyExcl).getTime();
   return allSessions().reduce((a, s) => {
@@ -173,17 +180,29 @@ function addTask(title, opts = {}) {
   return task;
 }
 
+// Kurze Pausen (bis 5 Min. 1 s) bei derselben Aufgabe: die Sitzung läuft als ein Block weiter,
+// die Pause wird in s.pauses gemerkt und nicht als Arbeitszeit gezählt.
+const SHORT_PAUSE_MS = 5 * 60 * 1000 + 1000;
 function startTimer(taskId) {
   if (state.running && state.running.taskId === taskId) return;
   stopTimer();
-  state.running = { taskId, start: Date.now() };
+  const now = Date.now();
+  const last = state.sessions.filter(x => !x.ev).reduce((a, x) => (!a || x.end >= a.end ? x : a), null);
+  if (last && last.taskId === taskId && now - last.end <= SHORT_PAUSE_MS && now >= last.end) {
+    state.sessions = state.sessions.filter(x => x !== last);
+    state.running = { taskId, start: last.start, pauses: [...(last.pauses || []), [last.end, now]], id: last.id };
+  } else {
+    state.running = { taskId, start: now };
+  }
   save();
 }
 function stopTimer() {
   const r = state.running;
   if (!r) return;
   const end = Date.now();
-  if (end - r.start >= 500) state.sessions.push({ id: uid(), taskId: r.taskId, start: r.start, end });
+  const sess = { id: r.id || uid(), taskId: r.taskId, start: r.start, end };
+  if (r.pauses && r.pauses.length) sess.pauses = r.pauses;
+  if (overlap(sess, -Infinity, Infinity) >= 500) state.sessions.push(sess);
   state.running = null;
   save();
 }
@@ -764,7 +783,7 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const title = esc(task ? task.title : 'Gelöschte Aufgabe');
     const pos = withEv ? `left:calc(${SPLIT}% + 1px);right:3px` : '';
     html += `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${fromMs}" title="${title}" style="top:${(st - fromMs) / 36e5 * px}px;height:${h}px;${pos};${c ? '--qc:' + c : ''}">
-      ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 32 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}</small>` : ''}</div>`;
+      ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 32 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}${s.pauses ? ' · ' + fmtHM(pauseMs(s)) + ' Pause' : ''}</small>` : ''}</div>`;
   }
   return html;
 }
@@ -1479,8 +1498,7 @@ VIEWS.kategorien = () => {
   const w = startOfWeek(todayKey());
   const card = q => {
     const week = rangeMs(w, addDays(w, 7), t => t && t.questId === q.id);
-    const total = state.sessions.filter(s => sessTask(s)?.questId === q.id).reduce((a, s) => a + s.end - s.start, 0)
-      + (state.running && taskById(state.running.taskId)?.questId === q.id ? Date.now() - state.running.start : 0);
+    const total = allSessions().filter(s => sessTask(s)?.questId === q.id).reduce((a, s) => a + overlap(s, -Infinity, Infinity), 0);
     const open = state.tasks.filter(t => t.questId === q.id && !t.done).length;
     const done = state.tasks.filter(t => t.questId === q.id && t.done).length;
     return `<article class="card quest" style="--qc:${q.color}" data-q="${q.id}">
@@ -1711,7 +1729,7 @@ function openTaskSheet(t) {
       <label>Notizen<textarea name="notes" placeholder="Details, Links, nächste Schritte…">${esc(t.notes)}</textarea></label>
       <div>
         <div class="row" style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Erfasste Zeit: ${total ? fmtDur(total) : '–'}</div>
-        <ul class="sess-list">${sess.slice(0, 8).map(s => `<li>${shortDate(dateKey(new Date(s.start)))} ${fmtTime(s.start)}–${fmtTime(s.end)}<span class="spacer"></span>${fmtDur(s.end - s.start)}<button type="button" class="btn small ghost danger" data-del-sess="${s.id}" aria-label="Zeiteintrag löschen">✕</button></li>`).join('')}</ul>
+        <ul class="sess-list">${sess.slice(0, 8).map(s => `<li>${shortDate(dateKey(new Date(s.start)))} ${fmtTime(s.start)}–${fmtTime(s.end)}<span class="spacer"></span>${fmtDur(overlap(s, -Infinity, Infinity))}${s.pauses ? ` <span class="muted">(+${fmtHM(pauseMs(s))} Pause)</span>` : ''}<button type="button" class="btn small ghost danger" data-del-sess="${s.id}" aria-label="Zeiteintrag löschen">✕</button></li>`).join('')}</ul>
         <div class="row" style="margin-top:8px"><input type="number" id="add-min" min="1" step="5" placeholder="Minuten" inputmode="numeric" style="max-width:120px"><button type="button" class="btn small" id="add-min-btn">Zeit nachtragen</button></div>
       </div>
       <div class="actions">
@@ -1762,6 +1780,7 @@ function openSessionSheet(s) {
         <label>Beginn<input type="time" name="start" value="${fmtTime(s.start)}"></label>
         <label>Ende<input type="time" name="end" value="${fmtTime(s.end)}"></label>
       </div>
+      <p class="muted" style="margin:0;font-size:13px">Gezählte Zeit: ${fmtHM(overlap(s, -Infinity, Infinity))}${s.pauses ? ` · darin ${s.pauses.length === 1 ? 'eine Pause' : s.pauses.length + ' Pausen'} (${s.pauses.map(([x, y]) => fmtTime(x) + '–' + fmtTime(y)).join(', ')}), die nicht gezählt ${s.pauses.length === 1 ? 'wird' : 'werden'}` : ''}</p>
       <div class="actions">
         <button type="button" class="btn danger ghost" id="s-del">Löschen</button>
         <span class="spacer"></span>
@@ -1778,6 +1797,8 @@ function openSessionSheet(s) {
       const en = new Date(d); en.setHours(eh, em, 0, 0);
       if (en <= st) en.setDate(en.getDate() + 1);
       s.start = st.getTime(); s.end = en.getTime();
+      // Pausen auf den neuen Zeitraum begrenzen
+      if (s.pauses) { s.pauses = s.pauses.map(([a, b]) => [Math.max(a, s.start), Math.min(b, s.end)]).filter(([a, b]) => b > a); if (!s.pauses.length) delete s.pauses; }
       save(); closeSheet();
     };
     sheet.querySelector('#s-del').onclick = () => { state.sessions = state.sessions.filter(x => x !== s); save(); closeSheet(); };

@@ -14,6 +14,8 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
 - **To-Do-Liste** – nicht dringende Aufgaben ohne festen Tag (in „Heute“ und als Spalte im Plan). Play macht
   daraus die erste Aufgabe für heute (Kategorie „To-Do's“) und startet den Timer; erledigt verschwindet sie von der Liste.
+- **Kurze Pausen:** Startest du dieselbe Aufgabe nach höchstens 5 Min. 1 s wieder, bleibt es im Kalender ein
+  Zeitblock (inkl. Pause). Gezählt wird nur die Arbeitszeit, die Pause wird im Rückblick herausgerechnet.
 - **Kalender** – Wochenansicht: Termine (feste Zeitblöcke, z. B. Zahnarzt; Start und Ende jeweils mit Datum und
   Uhrzeit, also auch über mehrere Tage) als volle Blöcke und die
   tatsächlich gearbeitete Zeit schraffiert. Auf eine freie Uhrzeit tippen oder „+ Termin“ legt einen Termin an.
