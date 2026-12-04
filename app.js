@@ -382,7 +382,7 @@ function tick() {
 const ZOOM_MIN = 0.35, ZOOM_MAX = 6;
 function zoomOf(which) { const z = +state.ui['zoom_' + which]; return z > 0 ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1; }
 function hourPx() { return 48 * zoomOf('log'); }
-function calPx() { return 40 * zoomOf('cal'); }
+function calPx() { return (isNarrowNow() ? 54 : 40) * zoomOf('cal'); }
 function zoomControls(which) {
   const z = zoomOf(which);
   return `<div class="zoom" data-zoom="${which}" role="group" aria-label="Zoom">
@@ -877,10 +877,11 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
   return html;
 }
 // Inhalt eines Termin-Blocks je nach Höhe: nur Titel / Titel + Notiz / Titel + Zeit + Notiz
+const CLOCK_SVG = '<svg class="clk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 function evInner(e, h) {
   if (h < 14) return '';
   const title = `<b>${esc(e.title)}</b>`;
-  const time = `<small>${evSpan(e) ? `${shortDate(e.date)} ${e.start} – ${shortDate(e.endDate)} ${e.end}` : `${e.start} – ${e.end}`}</small>`;
+  const time = `<small>${CLOCK_SVG}${evSpan(e) ? `${shortDate(e.date)} ${e.start} – ${shortDate(e.endDate)} ${e.end}` : `${e.start} – ${e.end}`}</small>`;
   const notes = (e.notes || '').trim();
   const LINE = 13; // Zeilenhöhe der Notiz in px
   if (!notes) return title + (h >= 30 ? time : '');
@@ -1665,18 +1666,23 @@ VIEWS.kalender = () => {
     const from = parseKey(k).getTime() + CAL_H0 * 36e5, to = parseKey(k).getTime() + CAL_H1 * 36e5;
     return `<div class="cal-col ${k === t ? 'today' : ''}" data-day="${k}" style="height:${H * px}px">${lines}${dayBlocks(k, from, to, px, { compact: true })}</div>`;
   }).join('');
+  // Handy: Aufbau wie eine Kalender-App – Monat, Wochenleiste, Tagesüberschrift, durchgehende Zeitleiste
+  const sel = parseKey(w), ws = startOfWeek(w);
+  const allDaySel = narrow ? agendaOn(w).filter(e => e.allDay) : [];
   const head = narrow ? `
-  <div class="cal-bar">
-    <div class="row">
-      <h1>Kalender</h1><span class="spacer"></span>
-      <button class="btn small primary" id="new-event">${ICON.plus} Termin</button>
-    </div>
-    <div class="row">
-      <div class="range"><button class="btn small ghost icon" data-wk="-1" aria-label="Zurück">${ICON.left}</button><span>${rangeLabel(w, n)}</span><button class="btn small ghost icon" data-wk="1" aria-label="Weiter">${ICON.right}</button></div>
+  <div class="mcal-head">
+    <div class="mcal-top">
+      <span class="mcal-month">${MON[sel.getMonth()]}${sel.getFullYear() !== new Date().getFullYear() ? ' ' + sel.getFullYear() : ''}</span>
       <span class="spacer"></span>
-      <button class="btn small ${days.includes(t) ? 'ghost' : ''}" data-wk="0">Heute</button>
+      <div class="mcal-pill"><button type="button" id="new-event" aria-label="Neuer Termin">${ICON.plus}</button></div>
     </div>
-  </div>` : `
+    <div class="mcal-week" id="mcal-week">
+      ${[...Array(7)].map((_, i) => { const k = addDays(ws, i), d = parseKey(k); return `<button type="button" data-pick="${k}" class="${k === w ? 'sel' : ''} ${k === t ? 'today' : ''}"><span class="wd">${'SMDMDFS'[d.getDay()]}</span><span class="num">${d.getDate()}</span>${agendaOn(k).length ? '<i></i>' : ''}</button>`; }).join('')}
+    </div>
+    <div class="mcal-day">${WD_LONG[sel.getDay()]} – ${sel.getDate()}. ${MON[sel.getMonth()].slice(0, 3)}. ${sel.getFullYear()}<span class="muted">${(() => { const ms = rangeMs(w, addDays(w, 1)); return ms ? ' · ' + fmtHM(ms) + ' erfasst' : ''; })()}</span></div>
+    ${allDaySel.length ? `<div class="mcal-allday">${allDaySel.map(e => `<div class="allday ${e.ext ? 'ext' : ''}" data-ev="${e.id}" data-date="${e.date}" style="--qc:${evColor(e)}">${esc(e.title)}</div>`).join('')}</div>` : ''}
+  </div>
+  <button type="button" class="mcal-today ${w === t ? 'is-today' : ''}" data-wk="0">Heute</button>` : `
   <div class="page-head">
     <h1>Kalender</h1>
     ${weekNav(w, !calWeek || calWeek === startOfWeek(t))}
@@ -1688,7 +1694,7 @@ VIEWS.kalender = () => {
   return `${head}
   <div class="card cal ${narrow ? 'narrow' : ''}" id="cal">
     <div class="cal-grid" style="grid-template-columns:${narrow ? '40px' : '48px'} repeat(${n}, minmax(0, 1fr));${narrow ? 'min-width:0' : ''}">
-      <div class="cal-head corner"></div>${heads}
+      ${narrow ? '' : `<div class="cal-head corner"></div>${heads}`}
       <div class="cal-times" style="height:${H * px}px">${times}</div>${cols}
       <div style="position:absolute;left:0;right:0;top:0;pointer-events:none;z-index:3" id="cal-now-wrap"></div>
     </div>
@@ -1701,14 +1707,21 @@ VIEWS.kalenderBind = () => {
   bindLogbook($('#cal'));
   bindZoom('cal', $('#cal'));
   bindSwipe($('#cal'), dir => calShift(dir));
+  // Wochenleiste: Tag antippen, wischen = Woche wechseln
+  const wk = $('#mcal-week');
+  if (wk) {
+    wk.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; calSlide = b.dataset.pick > w ? 1 : -1; calStart = b.dataset.pick; render(); });
+    bindSwipe(wk, dir => { calSlide = dir; calStart = addDays(w, dir * 7); render(); });
+    $('.mcal-head .allday') && $('.mcal-head').addEventListener('click', e => { const a = e.target.closest('.allday[data-ev]'); if (a) openEventFromEl(a); });
+  }
   if (calSlide && isNarrow()) { const g = $('.cal-grid'); g.classList.add(calSlide > 0 ? 'slide-next' : 'slide-prev'); }
   calSlide = 0;
-  $('#new-event').onclick = () => openEventSheet(null, { date: t >= w && t < addDays(w, n) ? t : w });
+  $('#new-event').onclick = () => openEventSheet(null, { date: isNarrow() ? w : (t >= w && t < addDays(w, n) ? t : w) });
   // Jetzt-Linie über alle Spalten, unter der Kopfzeile
   if (t >= w && t < addDays(w, n)) {
     const head = $('.cal-head');
     const wrap = $('#cal-now-wrap');
-    wrap.style.top = head.offsetHeight + 'px';
+    wrap.style.top = (head ? head.offsetHeight : 0) + 'px';
     wrap.innerHTML = `<div class="now" data-px="${calPx()}" data-h0="${CAL_H0}" style="left:${isNarrow() ? 40 : 48}px"></div>`;
   }
 };
