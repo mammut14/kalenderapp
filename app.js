@@ -303,6 +303,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 
 // ---------------------------------------------------------------- Rendern
 let rendered = '';
+let modeSlide = 0; // Richtung beim Wechsel der Ansicht per Wischen
 function render() {
   rollOver();
   applyTheme();
@@ -323,6 +324,8 @@ function render() {
 
   closeCatMenu();
   view.innerHTML = VIEWS[r]();
+  if (modeSlide && rendered !== r) { view.classList.remove('mode-next', 'mode-prev'); void view.offsetWidth; view.classList.add(modeSlide > 0 ? 'mode-next' : 'mode-prev'); }
+  modeSlide = 0;
   if (VIEWS[r + 'Bind']) VIEWS[r + 'Bind']();
 
   if (rendered === r) {
@@ -2644,6 +2647,41 @@ let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
 if (state.pomo) tickerOn();
+// ---------------------------------------------------------------- iPhone: Ansichten per seitlichem Wischen wechseln
+// Überall wechselt ein Wisch nach links/rechts zur nächsten/vorherigen Ansicht.
+// Im Kalender (und auf dem Wochen-Board im Plan) gehört das Wischen in der Mitte dem Inhalt (Tag bzw. Spalten) –
+// dort wechselt man die Ansicht über die Menüleiste unten oder am äußersten Rand.
+(function modeSwipe() {
+  const EDGE = 28;
+  let s = null;
+  document.addEventListener('touchstart', e => {
+    s = null;
+    if (!isNarrowNow() || e.touches.length !== 1 || !$('#sheet').hidden) return;
+    const tch = e.touches[0], el = e.target;
+    if (el.closest('input, textarea, select, .catmenu, .filters, .mcal-week')) return;
+    const onBar = !!el.closest('.tabbar');
+    const atEdge = tch.clientX < EDGE || tch.clientX > innerWidth - EDGE;
+    const r = route();
+    // Bereiche, die selbst seitlich wischen: nur über Leiste oder Rand die Ansicht wechseln
+    const contentSwipe = (r === 'kalender' && el.closest('#cal')) || (r === 'plan' && el.closest('.board'));
+    if (contentSwipe && !onBar && !atEdge) return;
+    s = { x: tch.clientX, y: tch.clientY, t: Date.now(), edge: atEdge && contentSwipe };
+  }, { passive: true, capture: true });
+  // Am Rand im Kalender/Plan das Wischen des Inhalts unterdrücken
+  document.addEventListener('touchmove', e => { if (s && s.edge) e.stopPropagation(); }, { passive: true, capture: true });
+  document.addEventListener('touchend', e => {
+    if (!s) return;
+    const st = s; s = null;
+    if (document.body.classList.contains('dragging') || document.body.classList.contains('ev-dragging')) return;
+    const tch = e.changedTouches[0], dx = tch.clientX - st.x, dy = tch.clientY - st.y;
+    if (Date.now() - st.t > 700 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    const ids = ROUTES.map(x => x.id), i = ids.indexOf(route());
+    const j = i + (dx < 0 ? 1 : -1);
+    if (j < 0 || j >= ids.length) return;
+    modeSlide = dx < 0 ? 1 : -1;
+    location.hash = '#' + ids[j];
+  }, { passive: true, capture: true });
+})();
 // iPhone-App vom Home-Bildschirm: markieren (für die Abstände unten) und den bekannten iOS-Fehler beheben,
 // bei dem die Seite nach dem Schließen der Tastatur zu kurz bleibt (schwarzer Streifen unten).
 const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

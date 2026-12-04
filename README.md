@@ -98,3 +98,9 @@ gelöschte Einträge kommen nicht zurück.
    in Leitstern (Home-Bildschirm-App) unter ⚙︎ → „Verbindungslink einfügen“ → „Verbinden“ → „Server-Daten übernehmen“.
 
 Kostenloses KV-Kontingent: 1.000 Schreibvorgänge pro Tag. Leitstern schreibt nur, wenn sich wirklich etwas geändert hat.
+
+## iPhone-Gesten
+
+- **Ansicht wechseln:** nach links/rechts wischen (Heute → Plan → Kalender → Fokus → Kategorien → Rückblick).
+- **Kalender:** Wischen in der Mitte wechselt den Tag. Die Ansicht wechselt man dort über die Menüleiste unten oder ganz am Bildschirmrand.
+- **Plan:** Wischen auf den Tagesspalten blättert durch die Tage; Ansicht wechseln über Menüleiste, Rand oder die Überschrift.

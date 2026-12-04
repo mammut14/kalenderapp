@@ -898,3 +898,9 @@ html[data-standalone] main { padding-bottom: calc(var(--tabbar-h) + env(safe-are
   html[data-standalone] body[data-route="kalender"] main { height: 100vh; height: 100lvh; padding-bottom: 0; }
   body[data-route="kalender"] .cal.narrow { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 }
+
+/* Ansichtswechsel per Wischen: kurze Gleitbewegung */
+main.mode-next { animation: mode-next .24s ease-out; }
+main.mode-prev { animation: mode-prev .24s ease-out; }
+@keyframes mode-next { from { transform: translateX(36px); opacity: .25; } }
+@keyframes mode-prev { from { transform: translateX(-36px); opacity: .25; } }
