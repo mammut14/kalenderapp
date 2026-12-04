@@ -1,5 +1,5 @@
 // Service Worker: hält die App offline verfügbar. Bei Änderungen VERSION erhöhen.
-const VERSION = 'leitstern-v16';
+const VERSION = 'leitstern-v17';
 const FILES = ['./', './index.html', './style.css', './app.js', './ics.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -25,4 +25,14 @@ self.addEventListener('fetch', e => {
       })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
   );
+});
+
+// Klick auf eine Pomodoro-Benachrichtigung: Leitstern in den Vordergrund holen
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list[0];
+    if (c) return c.focus();
+    return self.clients.openWindow('./#fokus');
+  }));
 });

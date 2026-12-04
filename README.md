@@ -18,7 +18,9 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
   Termine erscheinen auch in „Heute“, im Logbuch und in den Plan-Spalten. Wiederholen: nie, täglich, wöchentlich,
   alle 2 Wochen, monatlich, jährlich oder eigen (alle N Tage/Wochen/Monate/Jahre, bei Wochen mit Wochentagen),
   optional mit Enddatum. Bei Serien: nur diesen, diesen und folgende oder alle Termine ändern/löschen.
-- **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen, „Erledigt“ → die nächste kommt
+- **Fokus** – Vollbild mit nur der aktuellen Aufgabe und großem Timer (Start/Pause), Notizen. Optional
+  **Pomodoro** (Knopf oben rechts): Fokus und Pause im Wechsel, Standard 25/5 Min., Zeiten einstellbar,
+  Gong + kurzer Hinweis + Systembenachrichtigung am Ende jeder Phase, „Erledigt“ → die nächste kommt
   automatisch (läuft der Timer, läuft er für die nächste Aufgabe weiter).
 - **Kategorien** – farbige Kategorien anlegen, bearbeiten, archivieren; Stunden pro Woche/gesamt.
 - **Rückblick** – erfasste Zeit, Tagesschnitt, Stunden pro Tag und Kategorie, Verlauf der letzten Wochen,

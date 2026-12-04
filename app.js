@@ -9,7 +9,7 @@ const COLORS = ['#e0604f', '#e8a33d', '#3fa66b', '#3d8fd6', '#7b5fd8', '#d65a9e'
 function freshState() {
   return {
     version: 1,
-    settings: { theme: 'dark', themeV2: true },
+    settings: { theme: 'dark', themeV2: true, pomo: { focus: 25, brk: 5 } },
     quests: [],
     tasks: [],
     sessions: [],
@@ -28,6 +28,7 @@ function load() {
     s.settings = Object.assign(freshState().settings, s.settings);
     s.ui = Object.assign(freshState().ui, s.ui);
     if (!Array.isArray(s.events)) s.events = [];
+    s.settings.pomo = Object.assign({ focus: 25, brk: 5 }, s.settings.pomo);
     if (!s.settings.themeV2) { s.settings.theme = 'dark'; s.settings.themeV2 = true; }
     return s;
   } catch (e) {
@@ -338,7 +339,10 @@ function tick() {
     const px = +el.dataset.px || hourPx();
     el.style.height = Math.max(8, (Date.now() - Math.max(state.running.start, +el.dataset.from || 0)) / 36e5 * px) + 'px';
   });
-  if (state.running) {
+  pomoTick();
+  if (state.pomo) {
+    document.title = (state.pomo.phase === 'focus' ? 'Fokus ' : 'Pause ') + fmtClock(pomoLeft()) + ' · Leitstern';
+  } else if (state.running) {
     const rt = taskById(state.running.taskId);
     document.title = fmtClock(trackedMs(state.running.taskId)) + ' · ' + (rt ? rt.title : 'Leitstern');
   } else document.title = 'Leitstern';
@@ -1000,13 +1004,174 @@ function enableBoardDrag(board) {
   document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape' && drag) end(true); });
 }
 
+// ---------------------------------------------------------------- Pomodoro (Fokus/Pause im Wechsel)
+// state.pomo = { phase: 'focus'|'break', endsAt, paused, left, round }
+const pomoCfg = () => state.settings.pomo || { focus: 25, brk: 5 };
+function pomoLeft() { const p = state.pomo; if (!p) return 0; return Math.max(0, p.paused ? p.left : p.endsAt - Date.now()); }
+function pomoStart() {
+  audioUnlock();
+  askNotifyPermission();
+  state.pomo = { phase: 'focus', endsAt: Date.now() + pomoCfg().focus * 60000, paused: false, left: 0, round: 1 };
+  const t = focusTask(); if (t) startTimer(t.id);
+  save(); tickerOn(); render();
+}
+function pomoStop() { state.pomo = null; save(); tickerOff(); render(); }
+function pomoTogglePause() {
+  const p = state.pomo; if (!p) return;
+  audioUnlock();
+  if (p.paused) {
+    p.endsAt = Date.now() + p.left; p.paused = false;
+    if (p.phase === 'focus') { const t = focusTask(); if (t) startTimer(t.id); }
+  } else {
+    p.left = pomoLeft(); p.paused = true;
+    stopTimer();
+  }
+  save(); render();
+}
+// Nächste Phase. alarm = true: Zeit ist abgelaufen (Gong + Hinweis), sonst übersprungen.
+function pomoAdvance(alarm) {
+  const p = state.pomo; if (!p) return;
+  const c = pomoCfg();
+  if (p.phase === 'focus') {
+    p.phase = 'break'; p.endsAt = Date.now() + c.brk * 60000;
+    stopTimer();
+    if (alarm) announce('Fokuszeit vorbei', `Zeit für ${c.brk} ${c.brk === 1 ? 'Minute' : 'Minuten'} Pause.`, 'break');
+  } else {
+    p.phase = 'focus'; p.round = (p.round || 1) + 1; p.endsAt = Date.now() + c.focus * 60000;
+    const t = focusTask(); if (t) startTimer(t.id);
+    if (alarm) announce('Pause vorbei', t ? `Weiter mit: ${t.title}` : `Nächste Fokusrunde (${c.focus} Min.) läuft.`, 'focus');
+  }
+  p.paused = false; p.left = 0;
+  save(); render();
+}
+function pomoTick() {
+  const p = state.pomo;
+  if (p && !p.paused && Date.now() >= p.endsAt) pomoAdvance(true);
+  document.querySelectorAll('[data-pomo]').forEach(el => { el.textContent = fmtClock(pomoLeft()); });
+  const pill = $('#pomo-pill');
+  if (pill) {
+    const show = !!p && route() !== 'fokus';
+    pill.hidden = !show;
+    if (show) { pill.className = 'pomo-pill ' + p.phase + (p.paused ? ' paused' : ''); pill.textContent = (p.phase === 'focus' ? 'Fokus ' : 'Pause ') + fmtClock(pomoLeft()); }
+  }
+}
+// Zeitgeber in einem Web Worker: läuft im Hintergrund zuverlässiger als setInterval im Tab
+let ticker = null;
+function tickerOn() {
+  if (ticker) return;
+  try {
+    const src = 'let t;onmessage=e=>{clearInterval(t);if(e.data)t=setInterval(()=>postMessage(0),1000)}';
+    ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    ticker.onmessage = () => pomoTick();
+    ticker.postMessage(1);
+  } catch (e) { ticker = null; }
+}
+function tickerOff() { if (ticker) { ticker.postMessage(0); ticker.terminate(); ticker = null; } }
+
+// Gong (selbst erzeugt, keine Audiodatei nötig)
+let audioCtx = null;
+function audioUnlock() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) {}
+}
+function playGong() {
+  try {
+    audioUnlock();
+    const ctx = audioCtx, now = ctx.currentTime + 0.02;
+    const out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
+    // Glocken-Teiltöne mit langsamem Ausklingen
+    [[196, 1, 4.5], [392.5, .5, 3.2], [541, .35, 2.6], [1060, .18, 1.6], [1750, .08, 1]].forEach(([f, a, d]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(a, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + d);
+      o.connect(g); g.connect(out); o.start(now); o.stop(now + d + .1);
+    });
+  } catch (e) {}
+}
+// Hinweis: Gong + kleines Fenster in der App + Systembenachrichtigung (sichtbar auch in anderen Programmen)
+function askNotifyPermission() {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+}
+async function announce(title, body, phase) {
+  playGong();
+  showPomoPop(title, body, phase);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opts = { body, tag: 'leitstern-pomo', renotify: true, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', silent: true };
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) { await reg.showNotification(title, opts); return; }
+  } catch (e) {}
+  try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); location.hash = '#fokus'; n.close(); }; setTimeout(() => n.close(), 15000); } catch (e) {}
+}
+let popTimer;
+function showPomoPop(title, body, phase) {
+  let el = $('#pomo-pop');
+  if (!el) { el = document.createElement('div'); el.id = 'pomo-pop'; el.setAttribute('role', 'alertdialog'); document.body.appendChild(el); }
+  el.className = 'pomo-pop ' + phase;
+  el.innerHTML = `<div class="pp-dot"></div><div class="pp-text"><b>${esc(title)}</b><span>${esc(body)}</span></div><button type="button">OK</button>`;
+  el.querySelector('button').onclick = () => el.classList.remove('show');
+  requestAnimationFrame(() => el.classList.add('show'));
+  clearTimeout(popTimer); popTimer = setTimeout(() => el.classList.remove('show'), 12000);
+}
+function openPomoSheet() {
+  const c = pomoCfg(), active = !!state.pomo;
+  openSheet(`
+    <h3>Pomodoro</h3>
+    <p class="muted" style="margin:-6px 0 14px;font-size:13.5px">Fokus und Pause wechseln sich ab. Am Ende jeder Phase gibt es einen Gong und einen kurzen Hinweis.</p>
+    <form class="form" id="pomo-form">
+      <div class="two">
+        <label>Fokus (Minuten)<input type="number" name="focus" min="1" max="180" inputmode="numeric" value="${c.focus}"></label>
+        <label>Pause (Minuten)<input type="number" name="brk" min="1" max="60" inputmode="numeric" value="${c.brk}"></label>
+      </div>
+      <p class="muted" style="font-size:12.5px;margin:0" id="pomo-perm"></p>
+      <div class="actions">
+        ${active ? '<button type="button" class="btn ghost danger" id="pomo-stop">Beenden</button>' : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="pomo-cancel">Abbrechen</button>
+        <button type="submit" class="btn primary">${active ? 'Übernehmen' : 'Starten'}</button>
+      </div>
+    </form>`, sheet => {
+    const f = sheet.querySelector('#pomo-form');
+    const perm = sheet.querySelector('#pomo-perm');
+    if (!('Notification' in window)) perm.textContent = 'Dieses Gerät unterstützt keine Systembenachrichtigungen. Gong und Hinweis gibt es nur, solange Leitstern geöffnet ist.';
+    else if (Notification.permission === 'denied') perm.textContent = 'Benachrichtigungen sind für Leitstern blockiert. Erlaube sie in den Browser-Einstellungen, damit du den Hinweis auch in anderen Programmen siehst.';
+    else if (Notification.permission === 'default') perm.textContent = 'Beim Start fragt der Browser, ob Leitstern Benachrichtigungen zeigen darf. Erlaube das, damit du den Hinweis auch in anderen Programmen siehst.';
+    sheet.querySelector('#pomo-cancel').onclick = closeSheet;
+    const stop = sheet.querySelector('#pomo-stop'); if (stop) stop.onclick = () => { closeSheetSilently(); pomoStop(); };
+    f.onsubmit = e => {
+      e.preventDefault();
+      const fm = Math.min(180, Math.max(1, parseInt(f.elements.focus.value, 10) || 25));
+      const bm = Math.min(60, Math.max(1, parseInt(f.elements.brk.value, 10) || 5));
+      const old = pomoCfg();
+      state.settings.pomo = { focus: fm, brk: bm };
+      closeSheetSilently();
+      if (!active) return pomoStart();
+      // Laufende Phase an die neue Länge anpassen (bereits vergangene Zeit bleibt)
+      const p = state.pomo, oldLen = (p.phase === 'focus' ? old.focus : old.brk) * 60000, newLen = (p.phase === 'focus' ? fm : bm) * 60000;
+      const elapsed = oldLen - pomoLeft();
+      if (p.paused) p.left = Math.max(0, newLen - elapsed); else p.endsAt = Date.now() + Math.max(0, newLen - elapsed);
+      save(); render();
+    };
+  });
+}
+
 VIEWS.fokus = () => {
   const t = focusTask();
   const queue = focusQueue();
   const doneToday = tasksOn(todayKey()).filter(x => x.done).length;
-  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span></div>`;
+  const p = state.pomo, c = pomoCfg();
+  const pomoBtn = `<button type="button" class="pomo-btn ${p ? 'on ' + p.phase : ''}" id="pomo-btn" title="Pomodoro: ${c.focus} Min. Fokus, ${c.brk} Min. Pause">${ICON.fokus}<span>${p ? (p.phase === 'focus' ? 'Fokus' : 'Pause') + ' · ' + c.focus + '/' + c.brk : 'Pomodoro'}</span></button>`;
+  const top = (crumb) => `<div class="focus-top"><a href="#heute" aria-label="Zurück">${ICON.back}</a><span class="crumb">${crumb}</span>${pomoBtn}</div>`;
+  const pomoBlock = () => `
+    <div class="timer ${p.phase === 'break' ? 'brk' : ''}" data-pomo="1">${fmtClock(pomoLeft())}</div>
+    <div class="state on ${p.phase === 'break' ? 'brk' : ''}">${p.paused ? 'Angehalten · ' : ''}${p.phase === 'focus' ? 'Fokus · Runde ' + (p.round || 1) : 'Pause'}</div>`;
   if (!t) {
-    return `<div class="focus">${top('Fokus')}<div class="done-state">${ICON.star}</div>
+    return `<div class="focus">${top('Fokus')}
+      ${p ? pomoBlock() + `<div class="controls"><button class="btn" id="pomo-pause">${p.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button></div>` : `<div class="done-state">${ICON.star}</div>`}
       <div class="f-title">${doneToday ? 'Alles geschafft.' : 'Nichts geplant.'}</div>
       <p class="sub">${doneToday ? doneToday + (doneToday === 1 ? ' Aufgabe' : ' Aufgaben') + ' heute erledigt.' : 'Plane unter „Heute“ oder „Plan“, was du angehen willst.'}</p>
       <div class="controls"><a class="btn" href="#heute">Zu Heute</a><a class="btn" href="#plan">Zum Plan</a></div></div>`;
@@ -1020,13 +1185,16 @@ VIEWS.fokus = () => {
     ${top('Fokus · ' + (idx + 1) + ' von ' + queue.length)}
     ${q ? chip(q) : ''}
     <div class="f-title">${esc(t.title)}</div>
+    ${p ? pomoBlock() + `<div class="tracked-line">Erfasst: <span data-tracked="${t.id}" data-always="1">0:00</span></div>` : `
     <div class="timer" data-tracked="${t.id}" data-always="1">0:00</div>
-    <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>
+    <div class="state ${running ? 'on' : ''}">${running ? 'Läuft' : (trackedMs(t.id) ? 'Pausiert' : 'Bereit')}</div>`}
     <div class="controls">
-      <button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>
+      ${p ? `<button class="btn" id="pomo-pause">${p.paused ? ICON.play + ' Weiter' : ICON.pause + ' Anhalten'}</button>`
+          : `<button class="btn" id="f-timer">${running ? ICON.pause + ' Pause' : ICON.play + ' Start'}</button>`}
       <button class="btn" id="f-done">${ICON.check} Erledigt</button>
     </div>
     <div class="meta">
+      ${p ? `<div class="pomo-links"><button id="pomo-skip">${p.phase === 'focus' ? 'Pause jetzt starten' : 'Pause überspringen'}</button><button id="pomo-end">Pomodoro beenden</button></div>` : ''}
       ${showNotes ? `<textarea id="f-notes" placeholder="Notizen…">${esc(t.notes)}</textarea>` : '<button id="f-shownotes">Notizen</button>'}
       <div>${next ? 'Danach: ' + esc(next.title) : 'Das ist die letzte Aufgabe für heute.'}</div>
       <button id="f-skip">Später erledigen</button>
@@ -1034,10 +1202,14 @@ VIEWS.fokus = () => {
   </div>`;
 };
 VIEWS.fokusBind = () => {
+  $('#pomo-btn').onclick = openPomoSheet;
+  const pp = $('#pomo-pause'); if (pp) pp.onclick = pomoTogglePause;
+  const ps = $('#pomo-skip'); if (ps) ps.onclick = () => pomoAdvance(false);
+  const pe = $('#pomo-end'); if (pe) pe.onclick = pomoStop;
   const box = $('.focus[data-id]');
   if (!box) return;
   const t = taskById(box.dataset.id);
-  $('#f-timer').onclick = () => { toggleTimer(t.id); render(); };
+  const ft = $('#f-timer'); if (ft) ft.onclick = () => { toggleTimer(t.id); render(); };
   $('#f-done').onclick = () => completeInFocus(t);
   $('#f-skip').onclick = () => {
     if (state.running && state.running.taskId === t.id) stopTimer();
@@ -1050,7 +1222,7 @@ function completeInFocus(t) {
   const wasRunning = state.running && state.running.taskId === t.id;
   setDone(t, true);
   const next = focusQueue()[0];
-  if (wasRunning && next) startTimer(next.id); // nahtlos weiterarbeiten
+  if (wasRunning && next && !(state.pomo && state.pomo.phase === 'break')) startTimer(next.id); // nahtlos weiterarbeiten
   toast('Erledigt ✓' + (next ? ' Weiter geht’s.' : ''), 'Rückgängig', () => { setDone(t, false); render(); });
   render();
 }
@@ -1757,6 +1929,7 @@ window.addEventListener('hashchange', render);
 let lastDay = todayKey();
 setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); render(); } }, 30000);
 render();
+if (state.pomo) tickerOn();
 // iCloud-Kalender: beim Start, alle 5 Minuten und beim Zurückkehren in die App aktualisieren
 syncIcal();
 setInterval(() => syncIcal(), 5 * 60 * 1000);
