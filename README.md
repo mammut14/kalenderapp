@@ -76,4 +76,5 @@ Secret im Worker, Leitstern kennt nur die Worker-Adresse und einen Schlüssel.
 6. **Verbinden:** Worker-Adresse (`https://leitstern-kalender.<name>.workers.dev`) in Leitstern eintragen →
    „Verbinden & testen“.
 
-Weitere Kalender: im Worker zusätzlich `ICS_URL_2`, `ICS_URL_3` … anlegen.
+Weitere Kalender (z. B. ein abonnierter Kalender): im Worker zusätzlich Secrets `ICS_URL_2`, `ICS_URL_3` … anlegen.
+In Leitstern unter ⚙︎ → „Verbinden & testen“ erscheint dann jeder Kalender mit eigenem Namen und eigener Farbe.

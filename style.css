@@ -666,3 +666,10 @@ body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select:
 .track-row { flex-wrap: wrap; }
 .track-row .muted { font-size: 12.5px; }
 .att-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--text-2); padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+
+/* Mehrere Kalender */
+.ical-cals { display: grid; gap: 8px; }
+.ical-cal { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; }
+.ical-cal .color-input { width: 44px; height: 38px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); padding: 3px; }
+.ical-cal input[type=text] { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-size: 15px; min-width: 0; }
+.ical-cal .muted { font-size: 11px; font-family: ui-monospace, monospace; }

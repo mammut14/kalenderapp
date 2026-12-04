@@ -69,11 +69,16 @@ const ICS = (() => {
   // ---------- Kalender lesen
   function parse(text) {
     const events = [];
-    let cur = null, depth = 0;
+    const calendars = [];   // je zusammengeführtem Kalender: { name }
+    let cur = null, depth = 0, cal = -1;
     for (const raw of lines(text)) {
       if (!raw) continue;
-      if (raw === 'BEGIN:VEVENT') { cur = { exdates: [], rdates: [] }; depth = 0; continue; }
-      if (!cur) continue;
+      if (raw === 'BEGIN:VCALENDAR') { cal++; calendars[cal] = { name: '' }; continue; }
+      if (raw === 'BEGIN:VEVENT') { cur = { exdates: [], rdates: [], cal: Math.max(0, cal) }; depth = 0; continue; }
+      if (!cur) {
+        if (cal >= 0 && raw.startsWith('X-WR-CALNAME')) { const l = parseLine(raw); if (l) calendars[cal].name = unescape(l.value); }
+        continue;
+      }
       if (raw.startsWith('BEGIN:')) { depth++; continue; } // z. B. VALARM überspringen
       if (raw.startsWith('END:') && depth > 0) { depth--; continue; }
       if (raw === 'END:VEVENT') { if (cur.start) events.push(cur); cur = null; continue; }
@@ -95,6 +100,7 @@ const ICS = (() => {
         case 'RECURRENCE-ID': cur.recurrenceId = parseDT(l.value, l.params); break;
       }
     }
+    events.calendars = calendars;
     return events;
   }
 
@@ -212,7 +218,7 @@ const ICS = (() => {
       }
       if (endMs <= fromMs || startMs >= toMs) return;
       if (e.status === 'CANCELLED') return;
-      out.push({ id: 'ext:' + (e.uid || 'x') + ':' + startMs, uid: e.uid, title: e.title || '(Ohne Titel)', notes: e.notes || '', location: e.location || '', startMs, endMs, allDay, recurring: !!e.rrule || !!e.recurrenceId });
+      out.push({ id: 'ext:' + (e.cal || 0) + ':' + (e.uid || 'x') + ':' + startMs, uid: e.uid, cal: e.cal || 0, title: e.title || '(Ohne Titel)', notes: e.notes || '', location: e.location || '', startMs, endMs, allDay, recurring: !!e.rrule || !!e.recurrenceId });
     };
     for (const e of events) {
       if (e.recurrenceId) continue; // werden über overrides eingefügt

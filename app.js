@@ -542,10 +542,23 @@ let extInstances = [];      // aufgeklappte Termine im Zeitfenster
 let icalStatus = { ok: null, msg: '', at: 0 };
 function icalCfg() { return state.settings.ical || null; }
 function icalConfigured() { const c = icalCfg(); return !!(c && c.url && c.key); }
+let icalCalendars = [];     // aus dem letzten Abruf: [{ name }]
+const ICAL_PALETTE = ['#a78bfa', '#5ab0f0', '#f08a5a', '#6fd08c', '#e86fa8', '#e8c35a'];
+// Einstellungen je Kalender (Name, Farbe); Kalender 1 übernimmt die alten Einzel-Einstellungen
+function icalCal(i) {
+  const c = icalCfg() || {};
+  const saved = (c.cals || [])[i] || {};
+  return {
+    name: saved.name || (i === 0 && c.name && c.name !== 'iCloud' ? c.name : '') || icalCalendars[i]?.name || (i === 0 ? 'iCloud' : 'Kalender ' + (i + 1)),
+    color: saved.color || (i === 0 ? c.color : '') || ICAL_PALETTE[i % ICAL_PALETTE.length],
+  };
+}
 function rebuildExt(text) {
   try {
     const now = Date.now();
-    extInstances = ICS.expand(ICS.parse(text), now - 120 * 864e5, now + 400 * 864e5);
+    const parsed = ICS.parse(text);
+    icalCalendars = (parsed.calendars || []).map((c, i) => ({ name: c.name || ('Kalender ' + (i + 1)) }));
+    extInstances = ICS.expand(parsed, now - 120 * 864e5, now + 400 * 864e5);
   } catch (err) { console.warn('ICS', err); extInstances = []; }
 }
 (function loadIcalCache() {
@@ -587,7 +600,7 @@ function extOn(k) {
   return extInstances.filter(x => x.endMs > a && x.startMs < b).map(x => {
     const sd = new Date(x.startMs), ed = new Date(x.allDay ? x.endMs - 1 : x.endMs);
     return {
-      id: x.id, ext: true, allDay: x.allDay, title: x.title, notes: [x.location, x.notes].filter(Boolean).join('\n'),
+      id: x.id, ext: true, cal: x.cal || 0, allDay: x.allDay, title: x.title, notes: [x.location, x.notes].filter(Boolean).join('\n'),
       date: dateKey(sd), start: fmtTime(x.startMs), endDate: dateKey(ed), end: x.allDay ? '23:59' : fmtTime(x.endMs),
       startMs: x.startMs, endMs: x.endMs, recurring: x.recurring, day: k, location: x.location, rawNotes: x.notes,
     };
@@ -609,7 +622,7 @@ function openExtSheet(e) {
       <div>${esc(when)}${e.recurring ? ' · wiederkehrend' : ''}</div>
       ${e.location ? `<div class="muted">${esc(e.location)}</div>` : ''}
       ${e.rawNotes ? `<p>${esc(e.rawNotes).replace(/\n/g, '<br>')}</p>` : ''}
-      <p class="muted" style="font-size:12.5px">Aus deinem iCloud-Kalender (${esc(icalCfg()?.name || 'iCloud')}). Ändern kannst du ihn in der Kalender-App auf dem iPhone.</p>
+      <p class="muted" style="font-size:12.5px">Aus deinem Kalender „${esc(icalCal(e.cal || 0).name)}“. Ändern kannst du ihn in der Kalender-App auf dem iPhone.</p>
     </div>
     <div class="form"><div class="actions"><span class="spacer"></span><button type="button" class="btn primary" id="ext-ok">OK</button></div></div>`,
   sheet => { sheet.querySelector('#ext-ok').onclick = closeSheet; });
@@ -709,7 +722,7 @@ function evMs(e) {
   if (en <= st) en = st + 30 * 60000;
   return [st, en];
 }
-function evColor(e) { if (e.ext) return icalCfg()?.color || ICAL_DEFAULT_COLOR; const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
+function evColor(e) { if (e.ext) return icalCal(e.cal || 0).color; const q = e.questId && questById(e.questId); return q ? q.color : EV_DEFAULT; }
 
 // Zeichnet Termine (voll) und erfasste Zeit (schraffiert) in eine Tagesspalte.
 // Überschneiden sich beide, liegen Termine links und erfasste Zeit rechts daneben.
@@ -2013,10 +2026,17 @@ function openQuestSheet(q) {
   });
 }
 
+function icalCalRows() {
+  const n = Math.max(1, icalCalendars.length);
+  return Array.from({ length: n }, (_, i) => { const c = icalCal(i); return `<div class="ical-cal">
+      <input type="color" value="${c.color}" class="color-input" aria-label="Farbe">
+      <input type="text" value="${esc(c.name)}" aria-label="Name von Kalender ${i + 1}">
+      <span class="muted">${i === 0 ? 'ICS_URL' : 'ICS_URL_' + (i + 1)}</span></div>`; }).join('');
+}
 function icalStatusText() {
   if (!icalConfigured()) return 'Nicht verbunden.';
   if (icalStatus.ok === false) return '⚠︎ ' + esc(icalStatus.msg);
-  return icalStatus.at ? `Zuletzt aktualisiert: ${fmtTime(icalStatus.at)} Uhr · ${extInstances.length} Termine` : 'Noch nicht geladen.';
+  return icalStatus.at ? `Zuletzt aktualisiert: ${fmtTime(icalStatus.at)} Uhr · ${icalCalendars.length} Kalender · ${extInstances.length} Termine` : 'Noch nicht geladen.';
 }
 function openSettings() {
   const s = state.settings;
@@ -2033,10 +2053,7 @@ function openSettings() {
         <p class="muted" style="font-size:13px;margin:0 0 10px">Zeigt einen freigegebenen iCloud-Kalender nur zum Lesen an und aktualisiert ihn alle 5 Minuten. Die Anleitung findest du in der README.</p>
         <label>Worker-Adresse<input type="text" name="icalUrl" value="${esc(s.ical?.url || '')}" placeholder="https://leitstern-kalender.DEINNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label>Schlüssel<div class="row"><input type="text" name="icalKey" value="${esc(s.ical?.key || '')}" placeholder="langer geheimer Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" class="btn small" id="ical-gen">Erzeugen</button><button type="button" class="btn small" id="ical-copy">Kopieren</button></div></label>
-        <div class="two">
-          <label>Name<input type="text" name="icalName" value="${esc(s.ical?.name || 'iCloud')}"></label>
-          <label>Farbe<input type="color" name="icalColor" value="${s.ical?.color || ICAL_DEFAULT_COLOR}" class="color-input"></label>
-        </div>
+        <div class="ical-cals" id="ical-cals">${icalCalRows()}</div>
         <div class="row" style="flex-wrap:wrap;margin-top:4px">
           <button type="button" class="btn small primary" id="ical-test">Verbinden &amp; testen</button>
           ${s.ical?.url ? '<button type="button" class="btn small ghost danger" id="ical-off">Trennen</button>' : ''}
@@ -2057,7 +2074,8 @@ function openSettings() {
     </form>`, sheet => {
     const f = sheet.querySelector('#set-form');
     f.elements.theme.onchange = () => { s.theme = f.elements.theme.value; save(); applyTheme(); };
-    const readIcal = () => ({ url: f.elements.icalUrl.value.trim(), key: f.elements.icalKey.value.trim(), name: f.elements.icalName.value.trim() || 'iCloud', color: f.elements.icalColor.value });
+    const readCals = () => [...sheet.querySelectorAll('.ical-cal')].map(r => ({ name: r.querySelector('input[type=text]').value.trim(), color: r.querySelector('input[type=color]').value }));
+    const readIcal = () => ({ url: f.elements.icalUrl.value.trim(), key: f.elements.icalKey.value.trim(), cals: readCals() });
     sheet.querySelector('#ical-gen').onclick = () => {
       if (f.elements.icalKey.value && !confirm('Neuen Schlüssel erzeugen? Dann musst du ihn auch im Worker (ACCESS_KEY) ersetzen.')) return;
       const b = new Uint8Array(24); crypto.getRandomValues(b);
@@ -2076,14 +2094,15 @@ function openSettings() {
       const st = sheet.querySelector('#ical-status'); st.textContent = 'Verbinde …'; st.className = 'ical-status';
       const ok = await syncIcal({ quiet: true });
       st.className = 'ical-status ' + (ok ? 'good' : 'bad');
-      st.textContent = ok ? `Verbunden: ${extInstances.length} Termine geladen.` : icalStatus.msg;
+      st.textContent = ok ? `Verbunden: ${icalCalendars.length} ${icalCalendars.length === 1 ? 'Kalender' : 'Kalender'}, ${extInstances.length} Termine geladen.` : icalStatus.msg;
+      if (ok) sheet.querySelector('#ical-cals').innerHTML = icalCalRows();
     };
     const off = sheet.querySelector('#ical-off');
     if (off) off.onclick = () => { if (!confirm('iCloud-Kalender trennen? Die Termine verschwinden aus Leitstern (in iCloud bleiben sie).')) return; delete s.ical; clearIcal(); save(); closeSheet(); };
     f.onsubmit = e => {
       e.preventDefault();
       s.theme = f.elements.theme.value;
-      if (s.ical) { const c = readIcal(); Object.assign(s.ical, { name: c.name, color: c.color }); }
+      if (s.ical) { s.ical.cals = readCals(); delete s.ical.name; delete s.ical.color; }
       save(); closeSheet();
     };
     sheet.querySelector('#exp').onclick = () => {
