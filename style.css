@@ -678,3 +678,7 @@ body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select:
 .pomo-btn b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pomo-btn.paused { opacity: .6; }
 .pomo-ctl { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 16px; }
+
+/* Sehr kurze Zeitblöcke maßstabsgetreu (ohne Mindesthöhe) */
+.sess.tiny { padding: 0; border: 0; min-height: 0; background: var(--qc, #8a8a92); opacity: .85; }
+.sess.tiny b, .sess.tiny small { display: none; }

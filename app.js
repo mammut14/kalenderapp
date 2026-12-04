@@ -362,7 +362,7 @@ function tick() {
   document.querySelectorAll('.sess.live').forEach(el => {
     if (!state.running) return;
     const px = +el.dataset.px || hourPx();
-    el.style.height = Math.max(8, (Date.now() - Math.max(state.running.start, +el.dataset.from || 0)) / 36e5 * px) + 'px';
+    { const hh = Math.max(0.5, (Date.now() - Math.max(state.running.start, +el.dataset.from || 0)) / 36e5 * px); el.style.height = hh + 'px'; el.classList.toggle('tiny', hh < 12); }
   });
   pomoTick();
   if (state.pomo) {
@@ -778,11 +778,11 @@ function dayBlocks(k, fromMs, toMs, px, { compact = false } = {}) {
     const task = taskById(s.taskId);
     const st = Math.max(s.start, fromMs), en = Math.min(sessionEnd(s), toMs);
     const withEv = evs.some(x => hit(st, en, x.r[0], x.r[1]));
-    const h = Math.max(compact ? 10 : 14, (en - st) / 36e5 * px);
+    const h = Math.max(0.5, (en - st) / 36e5 * px); // 1:1 zur echten Dauer, keine Mindesthöhe
     const c = questColor(task);
     const title = esc(task ? task.title : 'Gelöschte Aufgabe');
     const pos = withEv ? `left:calc(${SPLIT}% + 1px);right:3px` : '';
-    html += `<div class="sess ${s.live ? 'live' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${fromMs}" title="${title}" style="top:${(st - fromMs) / 36e5 * px}px;height:${h}px;${pos};${c ? '--qc:' + c : ''}">
+    html += `<div class="sess ${s.live ? 'live' : ''} ${h < 12 ? 'tiny' : ''}" data-sess="${s.id}" data-px="${px}" data-from="${fromMs}" title="${title}" style="top:${(st - fromMs) / 36e5 * px}px;height:${h}px;${pos};${c ? '--qc:' + c : ''}">
       ${h >= 16 ? `<b>${title}</b>` : ''}${h >= 32 ? `<small>${fmtTime(st)} – ${s.live ? 'jetzt' : fmtTime(en)}${s.pauses ? ' · ' + fmtHM(pauseMs(s)) + ' Pause' : ''}</small>` : ''}</div>`;
   }
   return html;
