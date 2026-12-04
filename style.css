@@ -690,3 +690,15 @@ body.ev-dragging, body.ev-dragging * { cursor: grabbing !important; user-select:
 .zoom-val { border: 0; background: transparent; color: var(--text-3); font-size: 11.5px; min-width: 40px; font-variant-numeric: tabular-nums; padding: 0 2px; }
 .zoom-val:hover { color: var(--text); }
 .log-head .zoom { margin-right: 4px; }
+
+/* Kalender kompakter: mehr Platz für die Zeitleiste */
+body[data-route="kalender"] main { padding-top: 14px; padding-bottom: 12px; }
+@media (max-width: 899px) { body[data-route="kalender"] main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px); } }
+body[data-route="kalender"] .page-head { gap: 10px; }
+body[data-route="kalender"] h1 { font-size: 24px; }
+body[data-route="kalender"] .total .big { font-size: 20px; }
+.cal { margin-top: 10px; max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
+@media (max-width: 899px) { .cal { max-height: calc(100dvh - 190px - var(--tabbar-h)); } }
+.cal-head { padding: 5px 4px 4px; }
+.cal-head .h { margin-top: 0; font-size: 11px; }
+.cal-head .allday { margin-top: 3px; }

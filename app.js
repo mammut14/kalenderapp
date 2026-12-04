@@ -382,7 +382,7 @@ function tick() {
 const ZOOM_MIN = 0.35, ZOOM_MAX = 6;
 function zoomOf(which) { const z = +state.ui['zoom_' + which]; return z > 0 ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1; }
 function hourPx() { return 48 * zoomOf('log'); }
-function calPx() { return 46 * zoomOf('cal'); }
+function calPx() { return 40 * zoomOf('cal'); }
 function zoomControls(which) {
   const z = zoomOf(which);
   return `<div class="zoom" data-zoom="${which}" role="group" aria-label="Zoom">
