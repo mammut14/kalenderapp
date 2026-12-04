@@ -413,7 +413,7 @@ function setZoomTo(which, z, clientY) {
 }
 function setZoom(which, dir, clientY) {
   if (dir === 0) return setZoomTo(which, 1, clientY);
-  setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.15 : 1 / 1.15), clientY);
+  setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.35 : 1 / 1.35), clientY);
 }
 function bindZoom(which, scrollBox) {
   document.querySelectorAll(`.zoom[data-zoom="${which}"] [data-zstep]`).forEach(b => b.onclick = () => setZoom(which, +b.dataset.zstep));
@@ -423,7 +423,7 @@ function bindZoom(which, scrollBox) {
     e.preventDefault();
     // Mausrad (große Sprünge) und Touchpad (viele kleine) gleich weich behandeln; pro Bild nur einmal neu zeichnen
     const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    zoomQueue.factor *= Math.exp(-d * 0.0022);
+    zoomQueue.factor *= Math.exp(-d * 0.0075); // Empfindlichkeit (höher = schneller)
     zoomQueue.which = which; zoomQueue.y = e.clientY;
     if (!zoomQueue.raf) zoomQueue.raf = requestAnimationFrame(() => {
       const q = zoomQueue; q.raf = 0;
