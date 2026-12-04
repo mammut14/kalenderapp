@@ -288,6 +288,21 @@ const ROUTES = [
   { id: 'rueckblick', label: 'Rückblick' },
 ];
 
+// Ansicht wechseln OHNE neuen Eintrag in der Browser-Historie. So gibt es für die Vor/Zurück-Wischgeste
+// von iOS (am Bildschirmrand) nichts zum Zurückspringen – sonst erscheint ein weißes Bild und die App springt auf „Heute“.
+function go(hash) {
+  if (location.hash === hash) return;
+  history.replaceState(null, '', location.pathname + location.search + hash);
+  render();
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+  const h = a.getAttribute('href');
+  if (h.length < 2) return;
+  e.preventDefault();
+  go(h);
+});
 function route() {
   const h = location.hash.replace('#', '').split('/')[0];
   return ROUTES.some(r => r.id === h) ? h : 'heute';
@@ -1494,7 +1509,7 @@ async function announce(title, body, phase) {
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
     if (reg) { await reg.showNotification(title, opts); return; }
   } catch (e) {}
-  try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); location.hash = '#fokus'; n.close(); }; setTimeout(() => n.close(), 15000); } catch (e) {}
+  try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); go('#fokus'); n.close(); }; setTimeout(() => n.close(), 15000); } catch (e) {}
 }
 let popTimer;
 function showPomoPop(title, body, phase) {
@@ -2477,9 +2492,9 @@ document.addEventListener('keydown', e => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#sheet').hidden) return;
   if (e.key === 'n' || e.key === 'N') {
     e.preventDefault();
-    if (route() !== 'heute') location.hash = '#heute';
+    if (route() !== 'heute') go('#heute');
     setTimeout(() => $('#add-input')?.focus(), 30);
-  } else if (e.key === 'f' || e.key === 'F') { location.hash = '#fokus'; }
+  } else if (e.key === 'f' || e.key === 'F') { go('#fokus'); }
 });
 
 // ---------------------------------------------------------------- Synchronisation Laptop ↔ iPhone (über den eigenen Worker)
@@ -2782,7 +2797,7 @@ if (state.pomo) tickerOn();
     const j = i + (dx < 0 ? 1 : -1);
     if (j < 0 || j >= ids.length) return;
     modeSlide = dx < 0 ? 1 : -1;
-    location.hash = '#' + ids[j];
+    go('#' + ids[j]);
   }, { passive: true, capture: true });
 })();
 // iPhone-App vom Home-Bildschirm: markieren (für die Abstände unten) und den bekannten iOS-Fehler beheben,
