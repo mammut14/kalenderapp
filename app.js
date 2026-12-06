@@ -1286,8 +1286,8 @@ VIEWS.plan = () => {
     </section>
   </div>`;
 };
-function scrollBoardToToday(smooth) {
-  const board = $('#board'), col = board && board.querySelector('.board-col.today');
+function scrollBoardToToday(smooth, board = $('#board')) {
+  const col = board && board.querySelector('.board-col.today');
   if (!board || !col) return;
   const prev = col.previousElementSibling;
   const target = (prev && matchMedia('(min-width: 900px)').matches ? prev : col).offsetLeft - board.offsetLeft - 16;
@@ -2944,6 +2944,9 @@ if (state.pomo) tickerOn();
     // Kalender: wie beim echten Öffnen zur aktuellen Uhrzeit scrollen und Platz für die Datumsleiste lassen
     const c = g.querySelector('.cal');
     if (c) { const mh = g.querySelector('.mcal-head'); if (mh) c.style.paddingTop = (mh.offsetHeight + 12) + 'px'; scrollCal(c); }
+    // Plan: wie beim echten Öffnen gleich die heutige Spalte zeigen
+    const b = g.querySelector('.board');
+    if (b) scrollBoardToToday(false, b);
     ghost = g; ghostDir = dir;
   };
   const dropGhost = () => { if (ghost) ghost.remove(); ghost = null; ghostDir = 0; };

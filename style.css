@@ -953,3 +953,7 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .suggest button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 10px; border-radius: 7px; font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggest button b { color: var(--text); font-weight: 600; }
 .suggest button:hover, .suggest button.on { background: var(--surface-3); color: var(--text); }
+
+/* Jede Ansicht ist auf dem Handy mindestens so hoch wie der Bildschirm – bei kurzen Seiten (z. B. Plan)
+   setzt iOS die Menüleiste sonst höher als in den anderen Ansichten. */
+@media (max-width: 699px) { main { min-height: 100vh; min-height: 100lvh; } }
