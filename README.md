@@ -12,6 +12,9 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 - **Plan** – Wochen-Board mit einer Spalte pro Tag (seitlich wischen) plus „To-Do-Liste“. Aufgaben per Ziehen
   in einen anderen Tag verschieben (iPhone: lange drücken, dann ziehen). Reihenfolge per Ziehen oder ▲▼,
   Tag im Bearbeiten-Dialog ändern. Unerledigtes von gestern wandert automatisch auf heute.
+- **Vorschläge beim Eintippen** – beim Hinzufügen einer Aufgabe schlägt Leitstern frühere Aufgaben vor, die mit dem
+  Getippten beginnen (z. B. „Hau“ → „Hausaufgaben“). Antippen übernimmt den Titel (und die frühere Kategorie);
+  am Laptop auch mit ↓/↑ und Tab.
 - **Wiederkehrende Aufgaben** – im Aufgaben-Dialog „Wiederholen: Jede Woche“ und die Wochentage wählen (z. B. Mo).
   Leitstern legt die Aufgabe dann für die nächsten 4 Wochen an jedem dieser Tage an (Symbol ↻). Einzelne Termine
   lassen sich abhaken, verschieben oder löschen, die Serie läuft weiter. Änderungen an Titel/Kategorie/Wochentagen

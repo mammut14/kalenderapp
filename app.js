@@ -18,6 +18,7 @@ function freshState() {
     attend: {},
     events: [],
     recurring: [],
+    titles: {},
     ui: { todayMode: 'liste', addPos: 'top', addQuest: '' },
   };
 }
@@ -217,6 +218,7 @@ function addTask(title, opts = {}) {
     order: nextOrder(date, opts.pos || 'bottom'), done: false, doneAt: null, notes: '', estimate: opts.estimate || 0,
   };
   state.tasks.push(task);
+  rememberTitle(title, task.questId);
   save();
   return task;
 }
@@ -667,6 +669,11 @@ function catPicker(selected, { id = '', cls = '' } = {}) {
   return `<div class="catpick ${cls}" ${id ? `id="${id}"` : ''} data-value="${q ? q.id : ''}">
     <button type="button" class="catpick-btn" aria-haspopup="listbox" aria-label="Kategorie wählen">${catPickLabel(q)}</button>
   </div>`;
+}
+function setCatPick(picker, id) {
+  const q = id && questById(id);
+  picker.dataset.value = q ? q.id : '';
+  const b = picker.querySelector('.catpick-btn'); if (b) b.innerHTML = catPickLabel(q);
 }
 function catPickLabel(q) {
   return `<i class="c" style="background:${q ? q.color : 'transparent'};${q ? '' : 'box-shadow:inset 0 0 0 1px var(--text-3)'}"></i><span>${q ? esc(q.name) : 'Ohne Kategorie'}</span><svg class="caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`;
@@ -2097,6 +2104,7 @@ function openTaskSheet(t) {
       if (newDate !== t.date) { t.date = newDate; t.order = nextOrder(newDate, 'bottom'); }
       t.title = f.elements.title.value.trim() || t.title;
       t.questId = sheet.querySelector('#t-cat').dataset.value || null;
+      rememberTitle(t.title, t.questId);
       t.estimate = parseInt(f.elements.estimate.value, 10) || 0;
       t.notes = f.elements.notes.value;
       let msg = '';
@@ -2684,7 +2692,7 @@ function mergeStates(local, remote) {
     for (const x of newer[k] || []) m.set(x.id, x);
     out[k] = [...m.values()].filter(x => !deleted[x.id]);
   }
-  for (const k of ['reviews', 'attend']) out[k] = Object.assign({}, older[k] || {}, newer[k] || {});
+  for (const k of ['reviews', 'attend', 'titles']) out[k] = Object.assign({}, older[k] || {}, newer[k] || {});
   out.settings = Object.assign({}, older.settings || {}, newer.settings || {});
   if (out.running && !out.tasks.some(t => t.id === out.running.taskId)) out.running = null;
   out.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
@@ -3038,3 +3046,73 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   }).catch(err => console.warn('Service Worker:', err));
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ---------------------------------------------------------------- Vorschläge beim Eintippen neuer Aufgaben
+// Aus allen bisherigen Aufgaben (auch erledigten/gelöschten, siehe state.titles) werden passende Titel vorgeschlagen:
+// zuerst solche, die mit dem Getippten beginnen, dann solche, bei denen ein Wort so beginnt, dann alle, die es enthalten.
+function rememberTitle(title, questId) {
+  const k = title.trim().toLowerCase(); if (!k) return;
+  if (!state.titles || typeof state.titles !== 'object') state.titles = {};
+  const o = state.titles[k] || { n: 0 };
+  state.titles[k] = { t: title.trim(), n: o.n + 1, at: Date.now(), q: questId || o.q || null };
+  const keys = Object.keys(state.titles);
+  if (keys.length > 600) keys.sort((a, b) => state.titles[a].at - state.titles[b].at).slice(0, keys.length - 600).forEach(x => delete state.titles[x]);
+}
+function titleSuggestions(q) {
+  q = q.trim().toLowerCase(); if (!q) return [];
+  const map = new Map();
+  for (const [k, v] of Object.entries(state.titles || {})) map.set(k, { t: v.t, n: v.n || 1, at: v.at || 0 });
+  for (const t of state.tasks) { const k = t.title.trim().toLowerCase(); const o = map.get(k); if (o) o.n = Math.max(o.n, 1); else map.set(k, { t: t.title.trim(), n: 1, at: t.doneAt || 0 }); }
+  const rank = k => k.startsWith(q) ? 0 : k.split(/[\s\-–/(]+/).some(w => w.startsWith(q)) ? 1 : k.includes(q) ? 2 : 9;
+  return [...map.entries()].map(([k, v]) => ({ ...v, k, r: rank(k) }))
+    .filter(x => x.r < 9 && x.k !== q)
+    .sort((a, b) => a.r - b.r || b.n - a.n || b.at - a.at || a.t.localeCompare(b.t))
+    .slice(0, 5);
+}
+(function suggestBox() {
+  const box = document.createElement('div');
+  box.className = 'suggest'; box.hidden = true; box.setAttribute('role', 'listbox');
+  document.body.appendChild(box);
+  let input = null, items = [], sel = -1;
+  const hide = () => { box.hidden = true; items = []; sel = -1; };
+  const place = () => {
+    if (!input || !document.body.contains(input)) return hide();
+    const form = input.closest('.add-task') || input, r = form.getBoundingClientRect();
+    box.style.left = Math.max(8, r.left) + 'px';
+    box.style.width = Math.min(r.width, document.documentElement.clientWidth - 16) + 'px';
+    box.style.top = (r.bottom + 4) + 'px';
+  };
+  const show = () => {
+    items = titleSuggestions(input.value); sel = -1;
+    if (!items.length) return hide();
+    const ql = input.value.trim().length;
+    box.innerHTML = items.map((x, i) => `<button type="button" role="option" data-i="${i}">${x.r === 0 ? `<b>${esc(x.t.slice(0, ql))}</b>${esc(x.t.slice(ql))}` : esc(x.t)}</button>`).join('');
+    box.hidden = false; place();
+  };
+  const mark = () => box.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === sel));
+  const pick = i => {
+    const x = items[i]; if (!x || !input) return;
+    input.value = x.t; hide(); input.focus();
+    // Kategorie aus der Vergangenheit übernehmen, falls im Formular noch keine gewählt ist
+    const v = (state.titles || {})[x.k], cp = input.closest('form')?.querySelector('.catpick');
+    if (v && v.q && cp && !cp.dataset.value && questById(v.q) && typeof setCatPick === 'function') setCatPick(cp, v.q);
+  };
+  const isAdd = el => el && el.tagName === 'INPUT' && el.closest('.add-task');
+  document.addEventListener('input', e => { if (!isAdd(e.target)) return; input = e.target; show(); });
+  document.addEventListener('focusin', e => { if (isAdd(e.target)) { input = e.target; if (input.value.trim()) show(); } });
+  document.addEventListener('focusout', e => { if (e.target === input) setTimeout(() => { if (document.activeElement !== input) hide(); }, 150); });
+  document.addEventListener('keydown', e => {
+    if (box.hidden || e.target !== input) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % items.length; mark(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + items.length) % items.length; mark(); }
+    else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); pick(sel < 0 ? 0 : sel); }
+    else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); pick(sel); }
+    else if (e.key === 'Escape') hide();
+  }, true);
+  // Antippen: Fokus im Eingabefeld lassen (Tastatur bleibt offen)
+  box.addEventListener('pointerdown', e => e.preventDefault());
+  box.addEventListener('mousedown', e => e.preventDefault());
+  box.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  window.addEventListener('scroll', () => { if (!box.hidden) place(); }, true);
+  window.addEventListener('resize', () => { if (!box.hidden) place(); });
+})();

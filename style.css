@@ -947,3 +947,9 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .ghost-page { position: fixed; top: 0; bottom: 0; left: 0; z-index: 5; overflow: hidden; pointer-events: none; background: var(--bg); will-change: transform; }
 .ghost-page > .topbar { position: relative; }
 .ghost-page > .topbar.hide { visibility: hidden; }
+
+/* Vorschläge beim Eintippen neuer Aufgaben */
+.suggest { position: fixed; z-index: 60; background: var(--surface-2, var(--surface)); border: 1px solid var(--line-2); border-radius: 10px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.45); max-height: 240px; overflow-y: auto; }
+.suggest button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 10px; border-radius: 7px; font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest button b { color: var(--text); font-weight: 600; }
+.suggest button:hover, .suggest button.on { background: var(--surface-3); color: var(--text); }
