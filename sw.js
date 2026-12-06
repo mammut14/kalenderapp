@@ -1,5 +1,5 @@
 // Service Worker: hält die App offline verfügbar. Bei Änderungen VERSION erhöhen.
-const VERSION = 'leitstern-v61';
+const VERSION = 'leitstern-v62';
 const FILES = ['./', './index.html', './style.css', './app.js', './ics.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

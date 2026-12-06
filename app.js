@@ -17,6 +17,7 @@ function freshState() {
     reviews: {},
     attend: {},
     events: [],
+    recurring: [],
     ui: { todayMode: 'liste', addPos: 'top', addQuest: '' },
   };
 }
@@ -29,6 +30,7 @@ function load() {
     s.settings = Object.assign(freshState().settings, s.settings);
     s.ui = Object.assign(freshState().ui, s.ui);
     if (!Array.isArray(s.events)) s.events = [];
+    if (!Array.isArray(s.recurring)) s.recurring = [];
     if (!s.attend || typeof s.attend !== 'object') s.attend = {};
     s.settings.pomo = Object.assign({ focus: 25, brk: 5 }, s.settings.pomo);
     if (!s.settings.themeV2) { s.settings.theme = 'dark'; s.settings.themeV2 = true; }
@@ -153,12 +155,51 @@ function sessTask(s) { return s.ev ? { questId: s.questId, title: s.title, ev: t
 // Unerledigte Aufgaben vergangener Tage wandern automatisch auf heute.
 function rollOver() {
   const t = todayKey();
-  let moved = 0;
-  for (const task of state.tasks) {
-    if (!task.done && task.date && task.date < t) { task.date = t; moved++; }
+  let moved = genRecurring();
+  for (const task of state.tasks.slice()) {
+    if (task.done || !task.date || task.date >= t) continue;
+    // Offene Wiederholung von früher: Gibt es schon einen neueren Termin derselben Serie und wurde nichts erfasst, fällt die alte weg
+    if (task.recurId && !trackedMs(task.id) && state.tasks.some(x => x !== task && x.recurId === task.recurId && x.date && x.date > task.date && x.date <= t)) {
+      state.tasks = state.tasks.filter(x => x !== task); moved++; continue;
+    }
+    task.date = t; moved++;
   }
   if (moved) save();
   return moved;
+}
+
+// ---------------------------------------------------------------- Wiederkehrende Aufgaben
+// Eine Serie (state.recurring) beschreibt Titel, Kategorie, Wochentage. Für die nächsten Wochen werden daraus
+// echte Aufgaben angelegt (mit recurId), die man ganz normal abhaken, verschieben oder löschen kann.
+const RECUR_DAYS = 28;
+const recurById = id => id && state.recurring.find(r => r.id === id);
+function genRecurring() {
+  if (!state.recurring.length) return 0;
+  const t = todayKey();
+  let n = 0;
+  for (const r of state.recurring) {
+    if (!r.weekdays || !r.weekdays.length) continue;
+    for (let i = 0; i < RECUR_DAYS; i++) {
+      const d = addDays(t, i);
+      if (d < r.start || (r.skip || []).includes(d) || !r.weekdays.includes(parseKey(d).getDay())) continue;
+      const id = 'r_' + r.id + '_' + d;
+      if ((state.deleted && state.deleted[id]) || state.tasks.some(x => x.id === id || (x.recurId === r.id && x.recurDate === d))) continue;
+      state.tasks.push({ id, title: r.title, questId: r.questId || null, date: d, order: nextOrder(d, 'bottom'), done: false, doneAt: null,
+        notes: r.notes || '', estimate: r.estimate || 0, recurId: r.id, recurDate: d });
+      n++;
+    }
+  }
+  return n;
+}
+// Nächster passender Tag ab k (inklusive)
+function nextWeekday(k, weekdays) {
+  for (let i = 0; i < 7; i++) { const d = addDays(k, i); if (weekdays.includes(parseKey(d).getDay())) return d; }
+  return k;
+}
+// Zukünftige, noch unberührte Termine einer Serie entfernen (z. B. Wochentag abgewählt oder Serie beendet)
+function dropFutureRecurring(rid, keep, filter = () => true) {
+  const t = todayKey();
+  state.tasks = state.tasks.filter(x => x === keep || x.recurId !== rid || x.done || !x.date || x.date < t || trackedMs(x.id) || (state.running && state.running.taskId === x.id) || !filter(x));
 }
 
 function nextOrder(k, pos) {
@@ -228,8 +269,11 @@ function deleteTask(task) {
   const removedSessions = state.sessions.filter(s => s.taskId === task.id);
   state.tasks = state.tasks.filter(t => t !== task);
   state.sessions = state.sessions.filter(s => s.taskId !== task.id);
+  const r = recurById(task.recurId), skipDay = task.recurDate || task.date;
+  if (r && skipDay && !(r.skip || []).includes(skipDay)) { r.skip = [...(r.skip || []), skipDay].slice(-200); }
   save();
-  toast('Aufgabe gelöscht', 'Rückgängig', () => {
+  toast(r ? 'Termin gelöscht (Serie läuft weiter)' : 'Aufgabe gelöscht', 'Rückgängig', () => {
+    if (r) r.skip = (r.skip || []).filter(d => d !== skipDay);
     state.tasks.push(task);
     state.sessions.push(...removedSessions);
     save(); render();
@@ -575,7 +619,7 @@ function taskItem(t, { reorder = false, badge = '' } = {}) {
     <div class="t-row">
       <button class="check" data-act="done" aria-label="${t.done ? 'Als offen markieren' : 'Erledigt'}">${ICON.check}</button>
       ${chip(q)}
-      ${badge ? `<span class="t-badge">${badge}</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
+      ${badge ? `<span class="t-badge">${badge}</span>` : ''}${recurById(t.recurId) ? `<span class="t-recur" title="Wiederholt sich jede Woche">↻</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
       ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${!t.date ? 'Als Aufgabe für heute starten' : running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
       ${t.notes ? ICON.note : ''}
       ${reorder && !t.done ? `<div class="reorder"><button data-act="up" aria-label="Nach oben">▲</button><button data-act="down" aria-label="Nach unten">▼</button></div>` : ''}
@@ -1936,6 +1980,8 @@ function closeSheet() {
 }
 
 function openTaskSheet(t) {
+  const rule = recurById(t.recurId);
+  const repDays = rule ? rule.weekdays : [parseKey(t.date || todayKey()).getDay()];
   const sess = state.sessions.filter(s => s.taskId === t.id).sort((a, b) => b.start - a.start);
   const total = trackedMs(t.id);
   openSheet(`
@@ -1948,6 +1994,10 @@ function openTaskSheet(t) {
         <label>Geschätzt (Min.)<input type="number" name="estimate" min="0" step="5" inputmode="numeric" value="${t.estimate || ''}"></label>
       </div>
       <label class="check-row"><input type="checkbox" name="later" ${t.date ? '' : 'checked'}> Auf die To-Do-Liste (kein fester Tag)</label>
+      <div class="field-like"><span>Wiederholen</span>
+        <div class="seg" id="t-rep"><button type="button" data-rep="0" class="${rule ? '' : 'on'}">Nie</button><button type="button" data-rep="1" class="${rule ? 'on' : ''}">Jede Woche</button></div>
+      </div>
+      <div class="rep-days" id="t-days" ${rule ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-wd="${d}" class="${repDays.includes(d) ? 'on' : ''}">${WD[d]}</button>`).join('')}</div>
       <label>Notizen<textarea name="notes" placeholder="Details, Links, nächste Schritte…">${esc(t.notes)}</textarea></label>
       <div>
         <div class="row" style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Erfasste Zeit: ${total ? fmtDur(total) : '–'}</div>
@@ -1965,15 +2015,47 @@ function openTaskSheet(t) {
     const later = f.elements.later, date = f.elements.date;
     later.onchange = () => { if (later.checked) date.value = ''; else if (!date.value) date.value = todayKey(); };
     date.onchange = () => { later.checked = !date.value; };
+    const repSeg = sheet.querySelector('#t-rep'), daysEl = sheet.querySelector('#t-days');
+    let repOn = !!rule;
+    repSeg.onclick = e => {
+      const b = e.target.closest('[data-rep]'); if (!b) return;
+      repOn = b.dataset.rep === '1';
+      repSeg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      daysEl.hidden = !repOn;
+    };
+    daysEl.onclick = e => {
+      const b = e.target.closest('[data-wd]'); if (!b) return;
+      b.classList.toggle('on');
+      if (!daysEl.querySelector('.on')) b.classList.add('on'); // mindestens ein Tag
+    };
     f.onsubmit = e => {
       e.preventDefault();
-      const newDate = later.checked ? null : (date.value || todayKey());
+      const weekdays = [...daysEl.querySelectorAll('.on')].map(b => +b.dataset.wd);
+      let newDate = later.checked ? null : (date.value || todayKey());
+      if (repOn && !newDate) newDate = nextWeekday(todayKey(), weekdays);
       if (newDate !== t.date) { t.date = newDate; t.order = nextOrder(newDate, 'bottom'); }
       t.title = f.elements.title.value.trim() || t.title;
       t.questId = sheet.querySelector('#t-cat').dataset.value || null;
       t.estimate = parseInt(f.elements.estimate.value, 10) || 0;
       t.notes = f.elements.notes.value;
+      let msg = '';
+      if (repOn) {
+        const r = rule || { id: uid(), start: t.date, skip: [] };
+        if (!rule) { state.recurring.push(r); t.recurId = r.id; t.recurDate = t.date; msg = 'Wiederholt sich ab jetzt jede Woche'; }
+        Object.assign(r, { title: t.title, questId: t.questId, estimate: t.estimate, notes: t.notes, weekdays });
+        // Spätere, noch offene Termine übernehmen die Änderungen; abgewählte Wochentage fallen weg
+        dropFutureRecurring(r.id, t, x => x.date > t.date && !weekdays.includes(parseKey(x.date).getDay()));
+        for (const x of state.tasks) if (x !== t && x.recurId === r.id && !x.done && x.date > t.date) Object.assign(x, { title: r.title, questId: r.questId, estimate: r.estimate });
+      } else if (rule) {
+        // Serie beenden: diese Aufgabe bleibt, spätere offene Termine werden entfernt
+        dropFutureRecurring(rule.id, t, x => x.date > (t.date || ''));
+        state.recurring = state.recurring.filter(r => r !== rule);
+        delete t.recurId; delete t.recurDate;
+        msg = 'Wiederholung beendet';
+      }
+      genRecurring();
       save(); closeSheet();
+      if (msg) toast(msg);
     };
     sheet.querySelector('#t-cancel').onclick = closeSheet;
     sheet.querySelector('#t-del').onclick = () => { deleteTask(t); closeSheet(); };
@@ -2500,7 +2582,7 @@ document.addEventListener('keydown', e => {
 // Einträge werden über ihre id vereint, bei Konflikten gewinnt der zuletzt geänderte Stand. Gelöschte Einträge
 // werden als „deleted“ (Grabstein) gemerkt, damit sie nicht vom anderen Gerät zurückkommen.
 const SYNC_KEY = 'leitstern.sync.v1';
-const SYNC_COLL = ['tasks', 'events', 'sessions', 'quests'];
+const SYNC_COLL = ['tasks', 'events', 'sessions', 'quests', 'recurring'];
 let syncMeta = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || 'null') || {}; } catch (e) { return {}; } })();
 if (!syncMeta.device) syncMeta.device = 'g' + Math.random().toString(36).slice(2, 8);
 let syncStatus = { ok: null, msg: '', at: syncMeta.lastAt || 0 };
@@ -2553,6 +2635,7 @@ function applyRemote(data) {
   state = Object.assign(freshState(), data);
   state.settings = Object.assign(freshState().settings, data.settings);
   if (!Array.isArray(state.events)) state.events = [];
+  if (!Array.isArray(state.recurring)) state.recurring = [];
   if (!state.attend) state.attend = {};
   state.ui = ui;
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
