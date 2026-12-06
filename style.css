@@ -927,3 +927,18 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .t-recur { color: var(--text-3, var(--text-2)); font-size: 13px; line-height: 1; flex: none; }
 #t-days { margin-top: -4px; }
 #t-rep { justify-self: start; }
+
+/* Rückblick: Tage antippbar, vergangene Tage farbig */
+.days-chart .col { background: none; border: 0; padding: 4px 0; border-radius: 8px; color: inherit; font: inherit; cursor: pointer; transition: background .15s; }
+.days-chart .col:hover, .days-chart .col:focus-visible { background: var(--surface-2, rgba(255,255,255,.04)); outline: none; }
+.days-chart .col.past .barv { background: var(--teal); opacity: .85; }
+.days-chart .col.past .day { color: var(--text-2); }
+.label .hint { text-transform: none; letter-spacing: 0; color: var(--text-3); font-weight: 400; }
+.day-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 6px; }
+.day-kpis > div { background: var(--surface-2, var(--surface)); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.day-kpis .v { font-size: 22px; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.day-kpis .v.small { font-size: 15px; margin-top: 8px; }
+.day-kpis .v.gold { color: var(--accent); }
+#sheet .done-list li { padding: 8px 2px; }
+#sheet .qbars { margin-top: 8px; }
+.tnum { font-variant-numeric: tabular-nums; white-space: nowrap; }

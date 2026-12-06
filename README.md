@@ -35,7 +35,7 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
   Gong + kurzer Hinweis + Systembenachrichtigung am Ende jeder Phase, „Erledigt“ → die nächste kommt
   automatisch (ihr Timer startet erst mit „Start“).
 - **Kategorien** – farbige Kategorien anlegen, bearbeiten, archivieren; Stunden pro Woche/gesamt.
-- **Rückblick** – erfasste Zeit, Tagesschnitt, Stunden pro Tag und Kategorie, Verlauf der letzten Wochen,
+- **Rückblick** – erfasste Zeit, Tagesschnitt, Stunden pro Tag (Tag antippen = Statistik für diesen Tag: Kategorien, Aufgaben, Zeitblöcke, Erledigtes) und Kategorie, Verlauf der letzten Wochen,
   Reflexionsfragen und Done-Liste der Woche.
 - Dunkles Design mit Goldakzent (Hell optional), offline nutzbar, Export/Import als JSON-Backup.
 - Tastatur am Computer: `N` neue Aufgabe, `F` Fokus, `Strg/⌘ + Enter` im Fokus erledigen.

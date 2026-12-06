@@ -1870,10 +1870,10 @@ VIEWS.rueckblick = () => {
   const doneTasks = state.tasks.filter(x => x.done && x.doneAt && x.doneAt >= parseKey(w).getTime() && x.doneAt < parseKey(wEnd).getTime())
     .sort((a, b) => a.doneAt - b.doneAt);
   const maxDay = Math.max(36e5, ...perDay.map(d => d.ms));
-  const chart = perDay.map(d => `<div class="col ${d.k === t ? 'today' : ''}">
+  const chart = perDay.map(d => `<button type="button" class="col ${d.k === t ? 'today' : d.k < t ? 'past' : 'future'}" data-day="${d.k}" aria-label="${longDate(d.k)}: ${fmtHM(d.ms)} – Details">
       <div class="val">${fmtHM(d.ms)}</div>
       <div class="track"><div class="barv" style="height:${d.ms / maxDay * 100}%"></div></div>
-      <div class="day">${WD[parseKey(d.k).getDay()]}</div></div>`).join('');
+      <div class="day">${WD[parseKey(d.k).getDay()]}</div></button>`).join('');
   const qRows = state.quests.map(q => ({ q, ms: rangeMs(w, wEnd, x => x && x.questId === q.id) })).filter(x => x.ms > 0 || !x.q.archived);
   const otherMs = rangeMs(w, wEnd, x => !isCatTask(x));
   const maxQ = Math.max(1, ...qRows.map(x => x.ms), otherMs);
@@ -1899,7 +1899,7 @@ VIEWS.rueckblick = () => {
     <div class="card kpi"><div class="label">Meiste Zeit</div><div class="v">${topCat ? esc(topCat.q.name) : '–'}</div><div class="note">${topCat && allMs ? Math.round(topCat.ms / allMs * 100) + ' % der Zeit' : '&nbsp;'}</div></div>
   </div>
   <div class="panels">
-    <div class="card panel"><div class="label">Stunden pro Tag</div><div class="days-chart">${chart}</div></div>
+    <div class="card panel"><div class="label">Stunden pro Tag <span class="hint">· Tag antippen für Details</span></div><div class="days-chart" id="days-chart">${chart}</div></div>
     <div class="card panel"><div class="label">Stunden pro Kategorie</div><div class="qbars">
       ${qRows.map(x => qbar(x.q.name, x.q.color, x.ms)).join('')}
       ${otherMs ? qbar('Ohne Kategorie', 'var(--text-3)', otherMs) : ''}
@@ -1949,8 +1949,59 @@ window.addEventListener('resize', () => {
   if (isNarrowNow() !== lastNarrow) { lastNarrow = isNarrowNow(); if (route() === 'kalender') render(); }
 });
 
+// Statistik für einen einzelnen Tag (Klick auf eine Säule in „Stunden pro Tag“)
+function openDaySheet(k) {
+  const from = parseKey(k).getTime(), to = parseKey(addDays(k, 1)).getTime();
+  const sess = allSessions().filter(x => overlap(x, from, to) > 0).sort((a, b) => a.start - b.start);
+  const total = sess.reduce((a, x) => a + overlap(x, from, to), 0);
+  const done = state.tasks.filter(x => x.done && x.doneAt >= from && x.doneAt < to).sort((a, b) => a.doneAt - b.doneAt);
+  const open = k <= todayKey() ? state.tasks.filter(x => !x.done && x.date === k) : [];
+  // Zeit je Kategorie und je Aufgabe
+  const byCat = new Map(), byTask = new Map();
+  for (const x of sess) {
+    const t = sessTask(x), ms = overlap(x, from, to), q = t && isCatTask(t) ? questById(t.questId) : null;
+    const ck = q ? q.id : '_';
+    byCat.set(ck, { name: q ? q.name : 'Ohne Kategorie', color: q ? q.color : 'var(--text-3)', ms: ((byCat.get(ck) || {}).ms || 0) + ms });
+    const tk = x.ev ? 'ev:' + (x.title || '') : x.taskId;
+    byTask.set(tk, { title: t ? t.title : '(gelöschte Aufgabe)', color: q ? q.color : 'var(--text-3)', ms: ((byTask.get(tk) || {}).ms || 0) + ms });
+  }
+  const cats = [...byCat.values()].sort((a, b) => b.ms - a.ms);
+  const tasks = [...byTask.values()].sort((a, b) => b.ms - a.ms);
+  const maxC = Math.max(1, ...cats.map(c => c.ms));
+  const first = sess.length ? Math.max(from, sess[0].start) : 0;
+  const last = sess.length ? Math.min(to, Math.max(...sess.map(x => x.end))) : 0;
+  openSheet(`
+    <h3>${longDate(k)}</h3>
+    <div class="day-kpis">
+      <div><div class="label">Erfasst</div><div class="v gold">${fmtHM(total)}</div></div>
+      <div><div class="label">Erledigt</div><div class="v">${done.length}</div></div>
+      <div><div class="label">Zeitraum</div><div class="v small">${sess.length ? fmtTime(first) + '–' + fmtTime(last) : '–'}</div></div>
+    </div>
+    ${cats.length ? `<div class="label" style="margin-top:18px">Nach Kategorie</div>
+    <div class="qbars">${cats.map(c => `<div class="qbar"><div class="n"><i class="c" style="background:${c.color}"></i>${esc(c.name)}</div><div class="bar"><i style="width:${c.ms / maxC * 100}%;background:${c.color}"></i></div><div class="h">${fmtHM(c.ms)}</div></div>`).join('')}</div>
+    <div class="label" style="margin-top:18px">Nach Aufgabe</div>
+    <ul class="done-list">${tasks.map(x => `<li><i class="c" style="background:${x.color}"></i><span style="flex:1">${esc(x.title)}</span><span class="muted">${fmtHM(x.ms)}</span></li>`).join('')}</ul>
+    <div class="label" style="margin-top:18px">Zeitblöcke · ${sess.length}</div>
+    <ul class="done-list">${sess.map(x => { const t = sessTask(x); return `<li><span class="muted tnum">${fmtTime(Math.max(from, x.start))}–${fmtTime(Math.min(to, x.end))}</span><span style="flex:1">${esc(t ? t.title : '(gelöscht)')}</span><span class="muted">${fmtHM(overlap(x, from, to))}</span></li>`; }).join('')}</ul>`
+    : '<p class="muted" style="margin-top:14px">An diesem Tag wurde keine Zeit erfasst.</p>'}
+    <div class="label" style="margin-top:18px">Erledigt · ${done.length}</div>
+    <ul class="done-list">${done.map(x => { const q = questById(x.questId); return `<li><span class="ok">✓</span><span style="flex:1">${esc(x.title)}</span>${q ? `<i class="c" style="background:${q.color}"></i>` : ''}<span class="muted">${fmtTime(x.doneAt)}</span></li>`; }).join('') || '<li class="muted">Nichts erledigt.</li>'}</ul>
+    ${open.length ? `<div class="label" style="margin-top:18px">Noch offen · ${open.length}</div><ul class="done-list">${open.map(x => `<li><span class="muted">○</span><span style="flex:1">${esc(x.title)}</span></li>`).join('')}</ul>` : ''}
+    <div class="actions">
+      <button type="button" class="btn" id="d-prev" aria-label="Vorheriger Tag">${ICON.left}</button>
+      <button type="button" class="btn" id="d-next" aria-label="Nächster Tag">${ICON.right}</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="d-close">Schließen</button>
+    </div>`, sheet => {
+    sheet.querySelector('#d-close').onclick = closeSheet;
+    sheet.querySelector('#d-prev').onclick = () => openDaySheet(addDays(k, -1));
+    sheet.querySelector('#d-next').onclick = () => openDaySheet(addDays(k, 1));
+  });
+}
+
 VIEWS.rueckblickBind = () => {
   drawWeeksChart();
+  $('#days-chart')?.addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (b) openDaySheet(b.dataset.day); });
   const w = reviewWeek || startOfWeek(todayKey());
   document.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => {
     const dir = +b.dataset.wk;

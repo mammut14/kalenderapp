@@ -54,10 +54,10 @@ function draw(size) {
       if (inPoly(u, v, big) || inPoly(u, v, small)) cov++;
     }
     const a = cov / (S * S);
-    // Hintergrund: diagonaler Verlauf Nachtblau -> Indigo
+    // Farben der App: dunkler Hintergrund (leichter Verlauf #1c1c20 -> #0a0a0b), Stern im Akzent-Gold #e8b85c
     const t = (x + y) / (2 * size);
-    const bg = [Math.round(30 + t * 47), Math.round(34 + t * 61), Math.round(72 + t * 152)];
-    const fg = [255, 248, 230];
+    const bg = [Math.round(28 - t * 18), Math.round(28 - t * 18), Math.round(32 - t * 21)];
+    const fg = [232, 184, 92];
     const i = (y * size + x) * 4;
     px[i] = Math.round(bg[0] * (1 - a) + fg[0] * a);
     px[i + 1] = Math.round(bg[1] * (1 - a) + fg[1] * a);
