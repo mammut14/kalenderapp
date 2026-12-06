@@ -1856,8 +1856,7 @@ VIEWS.kalenderBind = () => {
     wrap.innerHTML = `<div class="now" data-px="${calPx()}" data-h0="${CAL_H0}" style="left:${isNarrow() ? 40 : 48}px"></div>`;
   }
 };
-function scrollCal() {
-  const cal = $('#cal');
+function scrollCal(cal = $('#cal')) {
   if (!cal) return;
   const h = new Date().getHours();
   cal.scrollTop = Math.max(0, (h < 10 ? 7 : Math.min(h - 3, 15)) - CAL_H0) * calPx();
@@ -2915,15 +2914,39 @@ if (state.pomo) tickerOn();
 // dort wechselt man die Ansicht über die Menüleiste unten oder am äußersten Rand.
 (function modeSwipe() {
   const EDGE = 28;
+  const vw = () => document.documentElement.clientWidth || window.innerWidth;
   let s = null;
   const view = () => $('#view');
   const ids = () => ROUTES.map(x => x.id);
   const neighbour = dir => { const l = ids(), i = l.indexOf(route()) + dir; return i >= 0 && i < l.length ? l[i] : null; };
+  // Hat die Ansicht auf dem Handy eine Kopfzeile? (Kalender und Fokus nicht)
+  const hasTop = r => r !== 'kalender' && r !== 'fokus';
+  let ghost = null, ghostDir = 0, topMoves = false;
+  // Nachbar-Ansicht vorab zeichnen (nur Bild, ohne Funktionen) und neben die aktuelle legen
+  const makeGhost = dir => {
+    dropGhost();
+    const id = neighbour(dir); if (!id) return;
+    const g = document.createElement('div');
+    g.className = 'ghost-page'; g.dataset.route = id; g.style.width = vw() + 'px'; g.setAttribute('aria-hidden', 'true');
+    const cur = route();
+    topMoves = hasTop(cur) !== hasTop(id);
+    const top = hasTop(id) ? $('.topbar').outerHTML.replace('class="topbar"', `class="topbar ${hasTop(cur) ? 'hide' : ''}"`) : '';
+    try { g.innerHTML = top + `<main>${VIEWS[id]()}</main>`; } catch (e) { return; }
+    document.body.appendChild(g);
+    // Kalender: wie beim echten Öffnen zur aktuellen Uhrzeit scrollen und Platz für die Datumsleiste lassen
+    const c = g.querySelector('.cal');
+    if (c) { const mh = g.querySelector('.mcal-head'); if (mh) c.style.paddingTop = (mh.offsetHeight + 12) + 'px'; scrollCal(c); }
+    ghost = g; ghostDir = dir;
+  };
+  const dropGhost = () => { if (ghost) ghost.remove(); ghost = null; ghostDir = 0; };
   const setX = (x, anim) => {
-    const v = view();
-    v.style.transition = anim ? 'transform .26s cubic-bezier(.22,.8,.3,1), opacity .26s' : 'none';
+    const v = view(), tb = $('.topbar');
+    const tr = anim ? 'transform .26s cubic-bezier(.22,.8,.3,1)' : 'none';
+    v.style.transition = tr;
     v.style.transform = x ? `translateX(${x}px)` : '';
-    v.style.opacity = x ? String(Math.max(.35, 1 - Math.abs(x) / innerWidth * .6)) : '';
+    v.style.opacity = '';
+    if (tb) { tb.style.transition = tr; tb.style.transform = x && topMoves && hasTop(route()) ? `translateX(${x}px)` : ''; }
+    if (ghost) { ghost.style.transition = tr; ghost.style.transform = `translateX(${x + ghostDir * vw()}px)`; }
   };
   document.addEventListener('touchstart', e => {
     s = null;
@@ -2931,7 +2954,7 @@ if (state.pomo) tickerOn();
     const tch = e.touches[0], el = e.target;
     if (el.closest('input, textarea, select, .catmenu, .filters, .mcal-week, .scroll-ind')) return;
     const onBar = !!el.closest('.tabbar');
-    const atEdge = tch.clientX < EDGE || tch.clientX > innerWidth - EDGE;
+    const atEdge = tch.clientX < EDGE || tch.clientX > vw() - EDGE;
     const r = route();
     const contentSwipe = (r === 'kalender' && el.closest('#cal')) || (r === 'plan' && el.closest('.board'));
     if (contentSwipe && !onBar && !atEdge) return;
@@ -2940,7 +2963,7 @@ if (state.pomo) tickerOn();
   document.addEventListener('touchmove', e => {
     if (!s) return;
     if (s.edge) e.stopPropagation(); // am Rand gehört die Geste dem Ansichtswechsel, nicht dem Inhalt
-    if (document.body.classList.contains('dragging') || document.body.classList.contains('ev-dragging')) { s = null; setX(0, true); return; }
+    if (document.body.classList.contains('dragging') || document.body.classList.contains('ev-dragging')) { s = null; setX(0, true); setTimeout(dropGhost, 280); return; }
     const tch = e.touches[0], dx = tch.clientX - s.x, dy = tch.clientY - s.y;
     if (!s.mode) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
@@ -2950,7 +2973,9 @@ if (state.pomo) tickerOn();
     e.preventDefault();
     const now = Date.now(); s.vx = (tch.clientX - s.lx) / Math.max(1, now - s.lt); s.lx = tch.clientX; s.lt = now;
     // Am Anfang/Ende der Reihe nur leicht nachgeben
-    s.dx = neighbour(dx < 0 ? 1 : -1) ? dx : dx * .25;
+    const dir = dx < 0 ? 1 : -1;
+    s.dx = neighbour(dir) ? dx : dx * .25;
+    if (dir !== ghostDir) { if (neighbour(dir)) makeGhost(dir); else dropGhost(); }
     setX(s.dx, false);
   }, { passive: false, capture: true });
   const end = () => {
@@ -2958,21 +2983,21 @@ if (state.pomo) tickerOn();
     const st = s; s = null;
     if (st.mode !== 'x') return;
     const dir = st.dx < 0 ? 1 : -1, next = neighbour(dir);
-    const commit = next && (Math.abs(st.dx) > innerWidth * .28 || Math.abs(st.vx) > .45);
-    if (!commit) { setX(0, true); return; }
-    // alte Ansicht gleitet hinaus …
-    setX(-dir * innerWidth, true);
+    const commit = next && (Math.abs(st.dx) > vw() * .28 || Math.abs(st.vx) > .45);
+    if (!commit) { setX(0, true); const g = ghost; setTimeout(() => { if (g === ghost && !s) dropGhost(); }, 280); return; }
+    if (ghostDir !== dir) makeGhost(dir);
+    // alte Ansicht gleitet hinaus, die schon gezeichnete neue gleitet gleichzeitig herein
+    setX(-dir * vw(), true);
     setTimeout(() => {
       go('#' + next);
-      // … neue Ansicht gleitet von der anderen Seite herein
-      const v = view();
-      v.style.transition = 'none'; v.style.transform = `translateX(${dir * innerWidth * .45}px)`; v.style.opacity = '.35';
-      void v.offsetWidth;
-      setX(0, true);
-    }, 200);
+      const v = view(), tb = $('.topbar');
+      v.style.transition = 'none'; v.style.transform = ''; v.style.opacity = '';
+      if (tb) { tb.style.transition = 'none'; tb.style.transform = ''; }
+      dropGhost();
+    }, 270);
   };
   document.addEventListener('touchend', end, { passive: true, capture: true });
-  document.addEventListener('touchcancel', () => { if (s) { s = null; setX(0, true); } }, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { if (s) { s = null; setX(0, true); setTimeout(dropGhost, 280); } }, { passive: true, capture: true });
 })();
 // iPhone-App vom Home-Bildschirm: markieren (für die Abstände unten) und den bekannten iOS-Fehler beheben,
 // bei dem die Seite nach dem Schließen der Tastatur zu kurz bleibt (schwarzer Streifen unten).
