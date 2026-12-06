@@ -475,6 +475,16 @@ function setZoom(which, dir, clientY) {
   setZoomTo(which, zoomOf(which) * (dir > 0 ? 1.35 : 1 / 1.35), clientY);
 }
 // Handy-Kalender: Tag folgt dem Finger, Nachbartag gleitet herein, Einrasten mit Federbewegung
+// Kopfzeile (Wochenleiste, Tagesüberschrift, Monat) des Handy-Kalenders direkt auf Tag k umstellen
+function previewDayHead(k) {
+  const d = parseKey(k), t = todayKey();
+  document.querySelectorAll('#mcal-week [data-pick]').forEach(b => b.classList.toggle('sel', b.dataset.pick === k));
+  const day = $('.mcal-day');
+  if (day) { const ms = rangeMs(k, addDays(k, 1)); day.innerHTML = `${WD_LONG[d.getDay()]} – ${d.getDate()}. ${MON[d.getMonth()].slice(0, 3)}. ${d.getFullYear()}<span class="muted">${ms ? ' · ' + fmtHM(ms) + ' erfasst' : ''}</span>`; }
+  const mon = $('.mcal-month');
+  if (mon) mon.textContent = MON[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
+  $('.mcal-today')?.classList.toggle('is-today', k === t);
+}
 function bindDayPager() {
   const pager = $('#mcal-pager'), track = $('#mcal-track'), cal = $('#cal');
   if (!pager || !track) return;
@@ -507,6 +517,7 @@ function bindDayPager() {
     if (!go) { setX(0, true); $('#cal-now-wrap') && ($('#cal-now-wrap').style.opacity = ''); return; }
     busy = true;
     setX(go > 0 ? -wPx : wPx, true);
+    previewDayHead(addDays(calRange().start, go)); // Kopfzeile sofort umstellen, nicht erst nach der Animation
     let fired = false;
     const done = () => {
       if (fired) return; fired = true;
