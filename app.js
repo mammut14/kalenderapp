@@ -2941,6 +2941,7 @@ if (state.pomo) tickerOn();
     const top = hasTop(id) ? $('.topbar').outerHTML.replace('class="topbar"', `class="topbar ${hasTop(cur) ? 'hide' : ''}"`) : '';
     try { g.innerHTML = top + `<main>${VIEWS[id]()}</main>`; } catch (e) { return; }
     document.body.appendChild(g);
+    tick(); // Timer der laufenden Aufgabe sofort füllen, nicht erst beim nächsten Sekundentakt
     // Kalender: wie beim echten Öffnen zur aktuellen Uhrzeit scrollen und Platz für die Datumsleiste lassen
     const c = g.querySelector('.cal');
     if (c) { const mh = g.querySelector('.mcal-head'); if (mh) c.style.paddingTop = (mh.offsetHeight + 12) + 'px'; scrollCal(c); }
@@ -2997,6 +2998,8 @@ if (state.pomo) tickerOn();
     const commit = next && (Math.abs(st.dx) > vw() * .28 || Math.abs(st.vx) > .45);
     if (!commit) { setX(0, true); const g = ghost; setTimeout(() => { if (g === ghost && !s) dropGhost(); }, 280); return; }
     if (ghostDir !== dir) makeGhost(dir);
+    // Menüleiste sofort auf die neue Ansicht umschalten
+    document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + next));
     // alte Ansicht gleitet hinaus, die schon gezeichnete neue gleitet gleichzeitig herein
     setX(-dir * vw(), true);
     setTimeout(() => {
