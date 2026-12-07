@@ -282,16 +282,6 @@ function deleteTask(task) {
   });
 }
 
-function moveInList(task, dir) {
-  const list = task.date ? tasksOn(task.date).filter(t => t.done === task.done) : backlog();
-  const i = list.indexOf(task), j = i + dir;
-  if (i < 0 || j < 0 || j >= list.length) return;
-  const other = list[j];
-  [task.order, other.order] = [other.order, task.order];
-  if (task.order === other.order) task.order += dir * 0.5;
-  save();
-}
-
 // Fokus-Warteschlange: offene Aufgaben von heute in Plan-Reihenfolge.
 function focusQueue() {
   return tasksOn(todayKey()).filter(t => !t.done);
@@ -623,7 +613,7 @@ function todoList() {
   return [...active, ...backlog()];
 }
 
-function taskItem(t, { reorder = false, badge = '' } = {}) {
+function taskItem(t, { badge = '' } = {}) {
   const q = t.questId && questById(t.questId);
   const running = state.running && state.running.taskId === t.id;
   const est = t.estimate && !trackedMs(t.id) ? `<span class="est">≈ ${fmtHM(t.estimate * 60000)}</span>` : '';
@@ -635,7 +625,6 @@ function taskItem(t, { reorder = false, badge = '' } = {}) {
       ${badge ? `<span class="t-badge">${badge}</span>` : ''}${recurById(t.recurId) ? `<span class="t-recur" title="Wiederholt sich jede Woche">↻</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
       ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${!t.date ? 'Als Aufgabe für heute starten' : running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
       ${t.notes ? ICON.note : ''}
-      ${reorder && !t.done ? `<div class="reorder"><button data-act="up" aria-label="Nach oben">▲</button><button data-act="down" aria-label="Nach unten">▼</button></div>` : ''}
     </div>
   </li>`;
 }
@@ -658,8 +647,6 @@ function bindTaskActions(root) {
       else render();
     } else if (act === 'timer') { if (!t.date) activateTodo(t); else toggleTimer(t.id); render(); }
     else if (act === 'edit') openTaskSheet(t);
-    else if (act === 'up') { moveInList(t, -1); render(); }
-    else if (act === 'down') { moveInList(t, 1); render(); }
   });
 }
 
@@ -1183,11 +1170,11 @@ VIEWS.heute = () => {
         ${cats.map(q => `<button data-f="${q.id}" class="${filter === q.id ? 'on' : ''}"><i class="c" style="background:${q.color}"></i>${esc(q.name)}</button>`).join('')}
       </div>` : ''}
       ${addForm(filter)}
-      <ul class="tasks">${shown.map(t => taskItem(t, { reorder: true })).join('') || `<li class="empty">${filter ? 'Keine offenen Aufgaben in dieser Kategorie.' : 'Was steht heute an?'}</li>`}</ul>
+      <ul class="tasks" data-drop data-day="${k}">${shown.map(t => taskItem(t)).join('') || `<li class="empty">${filter ? 'Keine offenen Aufgaben in dieser Kategorie.' : 'Was steht heute an?'}</li>`}</ul>
       <details class="fold todo-fold" id="fold-todo" ${state.ui.todoOpen === false ? '' : 'open'}>
         <summary><h2>To-Do-Liste · ${backlog().length}</h2></summary>
         <form class="add-task" id="todo-add" autocomplete="off"><input placeholder="Zur To-Do-Liste hinzufügen…" enterkeyhint="done" aria-label="Neues To-Do"></form>
-        <ul class="tasks">${todoList().map(x => taskItem(x, { reorder: !x.date, badge: x.date ? 'aktiv' : '' })).join('') || '<li class="empty">Nichts auf der Liste. Hier landet alles, was nicht dringend ist.</li>'}</ul>
+        <ul class="tasks" data-drop data-day="">${todoList().map(x => taskItem(x, { badge: x.date ? 'aktiv' : '' })).join('') || '<li class="empty">Nichts auf der Liste. Hier landet alles, was nicht dringend ist.</li>'}</ul>
       </details>
       <h2>Erledigt · ${done.length}</h2>
       <ul class="tasks">${done.map(t => taskItem(t)).join('') || '<li class="empty">Hier sammelt sich, was du heute geschafft hast.</li>'}</ul>
@@ -1231,6 +1218,7 @@ VIEWS.heuteBind = () => {
   bindAddForm(todayKey());
   bindTaskActions($('#view'));
   bindLogbook($('.log-col'));
+  if ($('.list-col')) enableBoardDrag($('.list-col'));
   bindZoom('log', $('.log-scroll'));
   $('#mode-seg')?.addEventListener('click', e => {
     const b = e.target.closest('[data-mode]');
@@ -1266,7 +1254,7 @@ VIEWS.plan = () => {
     return `<section class="board-col ${k === t ? 'today' : ''}" data-day="${k}">
       <div class="col-head"><b>${WD[d.getDay()]}</b><span>${d.getDate()}</span><small>${ms ? fmtHM(ms) : ''}</small></div>
       <form class="add-task mini-add" data-day="${k}" autocomplete="off"><input placeholder="Aufgabe hinzufügen…" enterkeyhint="done" aria-label="Aufgabe für ${relDay(k)}">${catPicker(state.ui.addQuest)}${posButtons()}</form>
-      <ul class="tasks">${open.map(x => taskItem(x, { reorder: true })).join('')}${done.map(x => taskItem(x)).join('')}</ul>
+      <ul class="tasks">${open.map(x => taskItem(x)).join('')}${done.map(x => taskItem(x)).join('')}</ul>
     </section>`;
   };
   const bl = backlog();
@@ -1282,7 +1270,7 @@ VIEWS.plan = () => {
     <section class="board-col" data-day="">
       <div class="col-head"><b>To-Do-Liste</b><small>${bl.length || ''}</small></div>
       <form class="add-task mini-add" data-day="" autocomplete="off"><input placeholder="Zur To-Do-Liste hinzufügen…" enterkeyhint="done" aria-label="Neues To-Do">${catPicker(state.ui.addQuest)}${posButtons()}</form>
-      <ul class="tasks">${bl.map(x => taskItem(x, { reorder: true })).join('')}</ul>
+      <ul class="tasks">${bl.map(x => taskItem(x)).join('')}</ul>
     </section>
   </div>`;
 };
@@ -1320,6 +1308,7 @@ let boardScroll = null;
 
 // ---------------------------------------------------------------- Ziehen & Ablegen im Wochen-Board
 // Maus: gedrückt halten und ziehen. Touch (iPhone): kurz lange drücken, dann ziehen.
+// Auch in „Heute“: Listen mit data-drop/data-day sind Ablageflächen (heutige Aufgaben, To-Do-Liste).
 function enableBoardDrag(board) {
   let drag = null;        // laufender Ziehvorgang
   let pending = null;     // gedrückt, aber noch nicht gestartet
@@ -1329,6 +1318,9 @@ function enableBoardDrag(board) {
     const li = el.closest('.task');
     if (!li || !board.contains(li) || li.classList.contains('done')) return null;
     if (el.closest('button, input, select, textarea, a')) return null;
+    // In „Heute“: aktivierte To-Dos (haben schon einen Tag) bleiben in der To-Do-Liste stehen
+    const zone = li.closest('[data-drop]'), t = taskById(li.dataset.id);
+    if (zone && zone.dataset.day === '' && t && t.date) return null;
     return li;
   };
 
@@ -1352,15 +1344,15 @@ function enableBoardDrag(board) {
     drag.x = x; drag.y = y;
     drag.ghost.style.transform = `translate(${x - drag.offX - parseFloat(drag.ghost.style.left)}px, ${y - drag.offY - parseFloat(drag.ghost.style.top)}px) rotate(1.5deg)`;
     const under = document.elementFromPoint(x, y);
-    const col = under && under.closest('.board-col');
+    const col = under && under.closest('.board-col, [data-drop]');
     if (col !== drag.col) {
       drag.col?.classList.remove('drop-target');
       col?.classList.add('drop-target');
       drag.col = col;
     }
     if (!col) { drag.line.remove(); drag.before = null; return; }
-    const ul = col.querySelector('.tasks');
-    const items = [...ul.querySelectorAll('.task:not(.done)')].filter(li => li !== drag.li);
+    const ul = col.matches('ul') ? col : col.querySelector('.tasks');
+    const items = [...ul.querySelectorAll('.task:not(.done)')].filter(li => li !== drag.li && !(col.dataset.day === '' && taskById(li.dataset.id)?.date));
     const before = items.find(li => { const r = li.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
     drag.before = before;
     const firstDone = ul.querySelector('.task.done');
