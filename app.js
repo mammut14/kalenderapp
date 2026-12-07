@@ -2362,33 +2362,55 @@ function openEventSheet(ev, defaults = {}) {
   });
 }
 
-function openAddTimeSheet() {
-  const today = tasksOn(todayKey());
-  const others = state.tasks.filter(t => t.date !== todayKey()).slice(-30);
+// Zeit nachtragen: Aufgabe frei eintippen (mit Vorschlägen) oder eine von heute antippen. Gibt es am gewählten Tag
+// noch keine Aufgabe mit diesem Titel, wird sie angelegt.
+function openAddTimeSheet(day = todayKey()) {
+  const quick = tasksOn(day).slice(0, 8);
   const now = new Date();
   const startDefault = pad(Math.max(0, now.getHours() - 1)) + ':' + pad(now.getMinutes());
   openSheet(`
     <h3>Zeit nachtragen</h3>
-    <form class="form" id="addtime-form">
-      <label>Aufgabe<select name="task">${today.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('')}${others.length ? '<optgroup label="Andere Tage">' + others.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('') + '</optgroup>' : ''}</select></label>
+    <form class="form" id="addtime-form" autocomplete="off">
+      <label>Aufgabe<input type="text" name="title" data-suggest placeholder="Wofür? z. B. Lernen" enterkeyhint="next" required></label>
+      ${quick.length ? `<div class="at-quick">${quick.map(t => `<button type="button" class="btn small ghost" data-t="${t.id}">${esc(t.title)}</button>`).join('')}</div>` : ''}
+      <div class="field-like"><span>Kategorie</span>${catPicker(state.ui.addQuest || '', { id: 'at-cat', cls: 'wide' })}</div>
+      <label>Tag<input type="date" name="date" value="${day}"></label>
       <div class="two">
-        <label>Beginn<input type="time" name="start" value="${startDefault}"></label>
-        <label>Ende<input type="time" name="end" value="${fmtTime(now)}"></label>
+        <label>Beginn<input type="time" name="start" value="${startDefault}" required></label>
+        <label>Ende<input type="time" name="end" value="${fmtTime(now)}" required></label>
       </div>
+      <label class="check-row" id="at-done-row"><input type="checkbox" name="done" checked> Neue Aufgabe gleich als erledigt markieren</label>
       <div class="actions"><span class="spacer"></span><button type="button" class="btn" id="at-cancel">Abbrechen</button><button type="submit" class="btn primary">Eintragen</button></div>
     </form>`, sheet => {
-    const f = sheet.querySelector('#addtime-form');
-    if (!f.elements.task.options.length) { f.innerHTML = '<p class="muted">Lege zuerst eine Aufgabe an.</p>'; return; }
+    const f = sheet.querySelector('#addtime-form'), el = f.elements, cat = sheet.querySelector('#at-cat');
+    const existing = () => { const k = el.title.value.trim().toLowerCase(); return k && tasksOn(el.date.value || day).find(t => t.title.trim().toLowerCase() === k); };
+    const upd = () => {
+      const t = existing();
+      sheet.querySelector('#at-done-row').hidden = !!t;
+      if (t && t.questId && questById(t.questId)) setCatPick(cat, t.questId);
+    };
+    el.title.addEventListener('input', upd); el.title.addEventListener('change', upd); el.title.addEventListener('blur', () => setTimeout(upd, 200)); el.date.addEventListener('change', upd);
+    sheet.querySelector('.at-quick')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-t]'); if (!b) return;
+      const t = taskById(b.dataset.t); el.title.value = t.title; el.date.value = t.date || day; setCatPick(cat, t.questId || ''); upd();
+    });
     sheet.querySelector('#at-cancel').onclick = closeSheet;
+    setTimeout(() => el.title.focus(), 60);
     f.onsubmit = e => {
       e.preventDefault();
-      const [sh, sm] = f.elements.start.value.split(':').map(Number);
-      const [eh, em] = f.elements.end.value.split(':').map(Number);
-      const st = new Date(); st.setHours(sh, sm, 0, 0);
-      const en = new Date(); en.setHours(eh, em, 0, 0);
+      const title = el.title.value.trim();
+      if (!title) { toast('Bitte eintragen, wofür die Zeit war'); return; }
+      const d = el.date.value || day;
+      const st = dtMs(d, el.start.value), en = dtMs(d, el.end.value);
       if (en <= st) { toast('Ende muss nach dem Beginn liegen'); return; }
-      state.sessions.push({ id: uid(), taskId: f.elements.task.value, start: st.getTime(), end: en.getTime() });
-      save(); closeSheet();
+      let task = existing();
+      const questId = cat.dataset.value || null;
+      if (!task) {
+        task = addTask(title, { date: d, questId });
+        if (el.done.checked) { task.done = true; task.doneAt = en; }
+      } else if (questId && !task.questId) task.questId = questId;
+      state.sessions.push({ id: uid(), taskId: task.id, start: st, end: en });
+      save(); closeSheet(); render(); toast('Zeit eingetragen: ' + fmtDur(en - st));
     };
   });
 }
@@ -3103,7 +3125,7 @@ function titleSuggestions(q) {
     const v = (state.titles || {})[x.k], cp = input.closest('form')?.querySelector('.catpick');
     if (v && v.q && cp && !cp.dataset.value && questById(v.q) && typeof setCatPick === 'function') setCatPick(cp, v.q);
   };
-  const isAdd = el => el && el.tagName === 'INPUT' && el.closest('.add-task');
+  const isAdd = el => el && el.tagName === 'INPUT' && (el.closest('.add-task') || el.hasAttribute('data-suggest'));
   document.addEventListener('input', e => { if (!isAdd(e.target)) return; input = e.target; show(); });
   document.addEventListener('focusin', e => { if (isAdd(e.target)) { input = e.target; if (input.value.trim()) show(); } });
   document.addEventListener('focusout', e => { if (e.target === input) setTimeout(() => { if (document.activeElement !== input) hide(); }, 150); });

@@ -957,3 +957,7 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 /* Jede Ansicht ist auf dem Handy mindestens so hoch wie der Bildschirm – bei kurzen Seiten (z. B. Plan)
    setzt iOS die Menüleiste sonst höher als in den anderen Ansichten. */
 @media (max-width: 699px) { main { min-height: 100vh; min-height: 100lvh; } }
+
+/* Zeit nachtragen: Aufgaben von heute zum Antippen */
+.at-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.at-quick .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
