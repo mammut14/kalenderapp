@@ -111,3 +111,18 @@ Kostenloses KV-Kontingent: 1.000 Schreibvorgänge pro Tag. Leitstern schreibt nu
 - **Ansicht wechseln:** nach links/rechts wischen (Heute → Plan → Kalender → Kategorien → Rückblick → Fokus).
 - **Kalender:** Wischen in der Mitte wechselt den Tag. Die Ansicht wechselt man dort über die Menüleiste unten oder ganz am Bildschirmrand.
 - **Plan:** Wischen auf den Tagesspalten blättert durch die Tage; Ansicht wechseln über Menüleiste, Rand oder die Überschrift.
+
+## Claude-Connector (Claude liest und schreibt Leitstern)
+
+Derselbe Worker bietet unter `/mcp/<ACCESS_KEY>` eine MCP-Schnittstelle. Damit kann Claude (claude.ai, Claude-App
+auf dem iPhone, Claude Code) Aufgaben, To-Dos, Termine und erfasste Zeiten lesen sowie Aufgaben und Termine anlegen,
+ändern, abhaken und löschen. Claude arbeitet wie ein weiteres Gerät: Änderungen landen im Sync-Stand und erscheinen
+in der App beim nächsten Abgleich (spätestens nach 30 Sekunden). Die eingebundenen iCloud-Kalender sieht Claude nicht.
+
+1. **Worker aktualisieren:** Worker → „Edit code“ → Inhalt von `worker/worker.js` einfügen → „Deploy“.
+2. **Connector anlegen:** claude.ai → Einstellungen → Connectors → „Benutzerdefinierten Connector hinzufügen“ →
+   Name `Leitstern`, URL `https://leitstern-kalender.<name>.workers.dev/mcp/<Schlüssel>` (Schlüssel wie beim Sync) → „Hinzufügen“.
+3. Im Chat über das Werkzeug-Menü „Leitstern“ einschalten und z. B. fragen: „Was steht heute an?“
+
+Werkzeuge: `leitstern_uebersicht`, `aufgaben_lesen`, `aufgabe_anlegen`, `aufgabe_aendern`, `aufgabe_loeschen`,
+`termine_lesen`, `termin_anlegen`, `termin_loeschen`, `zeiten_lesen`. Die URL enthält den Schlüssel, also nicht weitergeben.
