@@ -961,3 +961,11 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 /* Zeit nachtragen: Aufgaben von heute zum Antippen */
 .at-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
 .at-quick .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Plan: auf großen Monitoren die ganze Breite nutzen, Spalten wachsen mit (immer ganze Spalten sichtbar) */
+@media (min-width: 900px) { :is(body, div)[data-route="plan"] > main { max-width: none; } }
+@media (min-width: 1200px) { .board { grid-auto-columns: calc((100% - 3 * 14px) / 4); } }
+@media (min-width: 1500px) { .board { grid-auto-columns: calc((100% - 4 * 14px) / 5); } }
+@media (min-width: 1800px) { .board { grid-auto-columns: calc((100% - 5 * 14px) / 6); } }
+@media (min-width: 2100px) { .board { grid-auto-columns: calc((100% - 6 * 14px) / 7); } }
+@media (min-width: 2400px) { .board { grid-auto-columns: calc((100% - 7 * 14px) / 8); } }
