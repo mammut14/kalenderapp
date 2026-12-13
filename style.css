@@ -969,3 +969,6 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 @media (min-width: 1800px) { .board { grid-auto-columns: calc((100% - 5 * 14px) / 6); } }
 @media (min-width: 2100px) { .board { grid-auto-columns: calc((100% - 6 * 14px) / 7); } }
 @media (min-width: 2400px) { .board { grid-auto-columns: calc((100% - 7 * 14px) / 8); } }
+
+/* Handy: Dialog an der Leiste nach unten ziehen zum Schließen */
+@media (max-width: 699px) { .sheet .grab { width: 44px; height: 5px; margin: 2px auto 16px; box-shadow: 0 0 0 14px transparent; } }

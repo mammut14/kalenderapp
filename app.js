@@ -2039,6 +2039,52 @@ function closeSheet() {
   render();
 }
 
+// Handy: Dialog zum Schließen nach unten ziehen – oben an der Leiste (bzw. im oberen Bereich) oder überall,
+// wenn der Dialog ganz nach oben gescrollt ist.
+(function sheetSwipeClose() {
+  const sheet = $('#sheet'), bd = $('#sheet-backdrop');
+  if (!sheet) return;
+  let st = null;
+  const narrow = () => !matchMedia('(min-width: 700px)').matches;
+  const reset = animate => {
+    sheet.style.transition = animate ? 'transform .2s ease' : '';
+    sheet.style.transform = ''; bd.style.transition = animate ? 'opacity .2s' : ''; bd.style.opacity = '';
+  };
+  sheet.addEventListener('touchstart', e => {
+    if (!narrow() || e.touches.length !== 1 || catMenu) { st = null; return; }
+    const t = e.touches[0], r = sheet.getBoundingClientRect();
+    const top = t.clientY - r.top < 64;
+    const field = e.target.closest('input, textarea, select, [contenteditable]');
+    if (!top && (sheet.scrollTop > 0 || field)) { st = null; return; }
+    st = { y: t.clientY, x: t.clientX, t: Date.now(), top, dy: 0, on: false };
+  }, { passive: true });
+  sheet.addEventListener('touchmove', e => {
+    if (!st) return;
+    const t = e.touches[0], dy = t.clientY - st.y, dx = t.clientX - st.x;
+    if (!st.on) {
+      if (Math.abs(dx) > Math.abs(dy) || dy < 6) { if (dy < -6 || Math.abs(dx) > 10) st = null; return; }
+      if (!st.top && sheet.scrollTop > 0) { st = null; return; }
+      st.on = true; sheet.style.transition = 'none'; document.activeElement?.blur?.();
+    }
+    e.preventDefault();
+    st.dy = Math.max(0, dy);
+    sheet.style.transform = `translateY(${st.dy}px)`;
+    bd.style.opacity = String(Math.max(0.15, 1 - st.dy / (sheet.offsetHeight || 400)));
+  }, { passive: false });
+  const end = () => {
+    if (!st || !st.on) { st = null; return; }
+    const v = st.dy / Math.max(1, Date.now() - st.t);
+    const close = st.dy > Math.min(140, sheet.offsetHeight * 0.3) || (v > 0.6 && st.dy > 30);
+    st = null;
+    if (!close) return reset(true);
+    sheet.style.transition = 'transform .18s ease-in'; sheet.style.transform = `translateY(${sheet.offsetHeight + 40}px)`;
+    bd.style.transition = 'opacity .18s'; bd.style.opacity = '0';
+    setTimeout(() => { reset(false); if (!sheet.hidden) closeSheet(); }, 180);
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', () => { if (st && st.on) reset(true); st = null; });
+})();
+
 function openTaskSheet(t) {
   const rule = recurById(t.recurId);
   const repDays = rule ? rule.weekdays : [parseKey(t.date || todayKey()).getDay()];
