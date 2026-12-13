@@ -477,20 +477,35 @@ function previewDayHead(k) {
   if (mon) mon.textContent = MON[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '');
   $('.mcal-today')?.classList.toggle('is-today', k === t);
 }
+// Einmal am Dokument gebunden (überlebt das Neuzeichnen). Kein Cooldown: Beginnt ein neuer Wisch, während der
+// vorige noch einrastet, wird der vorige sofort abgeschlossen und der neue startet direkt vom neuen Tag aus.
+let pagerPending = null;
 function bindDayPager() {
-  const pager = $('#mcal-pager'), track = $('#mcal-track'), cal = $('#cal');
-  if (!pager || !track) return;
+  if (bindDayPager.on) return;
+  bindDayPager.on = true;
   const base = -100 / 3; // mittlerer Tag sichtbar (Track ist 3 Tage breit)
-  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, lastX = 0, lastT = 0, vx = 0, busy = false;
+  let x0 = 0, y0 = 0, dx = 0, mode = 'none', lastX = 0, lastT = 0, vx = 0;
   const setX = (px, anim) => {
+    const track = $('#mcal-track'); if (!track) return;
     track.style.transition = anim ? 'transform .28s cubic-bezier(.22,.8,.3,1)' : 'none';
     track.style.transform = `translateX(calc(${base}% + ${px}px))`;
   };
-  cal.addEventListener('touchstart', e => {
-    if (busy || e.touches.length > 1) { mode = 'none'; return; }
-    const p = e.touches[0]; x0 = lastX = p.clientX; y0 = p.clientY; t0 = lastT = Date.now(); dx = 0; vx = 0; mode = null;
+  const nowWrap = v => { const n = $('#cal-now-wrap'); if (n) n.style.opacity = v; };
+  document.addEventListener('touchstart', e => {
+    mode = 'none';
+    if (route() !== 'kalender' || e.touches.length > 1 || !e.target.closest || !e.target.closest('#cal') || !$('#mcal-track')) return;
+    if (pagerPending) pagerPending(); // vorigen Wisch sofort abschließen
+    const p = e.touches[0]; x0 = lastX = p.clientX; y0 = p.clientY; lastT = Date.now(); dx = 0; vx = 0; mode = null;
+    // Listener direkt am berührten Element: Touch-Ereignisse gehen weiter dorthin, auch wenn das Neuzeichnen
+    // es aus der Seite genommen hat (dann würden sie das Dokument nicht mehr erreichen).
+    const tgt = e.target;
+    const off = () => { tgt.removeEventListener('touchmove', onMove); tgt.removeEventListener('touchend', onEnd); tgt.removeEventListener('touchcancel', onEnd); };
+    const onEnd = () => { off(); finish(); };
+    tgt.addEventListener('touchmove', onMove, { passive: false });
+    tgt.addEventListener('touchend', onEnd, { passive: true });
+    tgt.addEventListener('touchcancel', onEnd, { passive: true });
   }, { passive: true });
-  cal.addEventListener('touchmove', e => {
+  function onMove(e) {
     if (mode === 'none' || e.touches.length > 1) return;
     const p = e.touches[0], ddx = p.clientX - x0, ddy = p.clientY - y0;
     if (!mode) { if (Math.abs(ddx) < 8 && Math.abs(ddy) < 8) return; mode = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y'; }
@@ -498,33 +513,62 @@ function bindDayPager() {
     e.preventDefault();
     const now = Date.now(); vx = (p.clientX - lastX) / Math.max(1, now - lastT); lastX = p.clientX; lastT = now;
     dx = ddx;
-    $('#cal-now-wrap') && ($('#cal-now-wrap').style.opacity = '0');
+    nowWrap('0');
     setX(dx, false);
-  }, { passive: false });
-  const finish = () => {
-    if (mode !== 'x') { mode = null; return; }
-    mode = null;
+  }
+  function finish() {
+    if (mode !== 'x') { mode = 'none'; return; }
+    mode = 'none';
+    const pager = $('#mcal-pager'), track = $('#mcal-track');
+    if (!pager || !track) return;
     const wPx = pager.clientWidth;
     const go = (Math.abs(dx) > wPx * 0.22 || Math.abs(vx) > 0.45) ? (dx < 0 ? 1 : -1) : 0;
-    if (!go) { setX(0, true); $('#cal-now-wrap') && ($('#cal-now-wrap').style.opacity = ''); return; }
-    busy = true;
+    if (!go) { setX(0, true); nowWrap(''); return; }
+    const target = addDays(calRange().start, go);
     setX(go > 0 ? -wPx : wPx, true);
-    previewDayHead(addDays(calRange().start, go)); // Kopfzeile sofort umstellen, nicht erst nach der Animation
-    let fired = false;
+    previewDayHead(target); // Kopfzeile sofort umstellen, nicht erst nach der Animation
     const done = () => {
-      if (fired) return; fired = true;
+      if (pagerPending !== done) return;
+      pagerPending = null;
       track.removeEventListener('transitionend', done);
-      const { start } = calRange();
-      calStart = addDays(start, go);
-      const keep = cal.scrollTop;
+      calStart = target;
+      const keep = $('#cal') ? $('#cal').scrollTop : 0;
       render();
       if ($('#cal')) $('#cal').scrollTop = keep;
     };
+    pagerPending = done;
     track.addEventListener('transitionend', done);
     setTimeout(done, 420);
+  }
+}
+
+// Handy-Kalender: Monatsübersicht (Tippen auf den Monat oben links), Tag antippen springt dorthin
+function openMonthSheet(sel) {
+  let m = sel.slice(0, 7) + '-01';
+  const t = todayKey();
+  const draw = sheet => {
+    const first = parseKey(m), y = first.getFullYear(), mo = first.getMonth();
+    const start = startOfWeek(m);
+    const days = [...Array(42)].map((_, i) => addDays(start, i));
+    const rows = days[35].slice(0, 7) === m.slice(0, 7) ? 6 : 5;
+    sheet.querySelector('#mo-body').innerHTML = `
+      <div class="mo-nav"><button type="button" class="btn small ghost" data-mo="-1" aria-label="Voriger Monat">‹</button>
+        <b>${MON[mo]} ${y}</b><button type="button" class="btn small ghost" data-mo="1" aria-label="Nächster Monat">›</button></div>
+      <div class="mo-grid">${['M', 'D', 'M', 'D', 'F', 'S', 'S'].map(x => `<span class="mo-wd">${x}</span>`).join('')}
+        ${days.slice(0, rows * 7).map(k => { const d = parseKey(k); return `<button type="button" data-day="${k}" class="${d.getMonth() !== mo ? 'out' : ''} ${k === t ? 'today' : ''} ${k === sel ? 'sel' : ''}"><span>${d.getDate()}</span>${agendaOn(k).length ? '<i></i>' : ''}</button>`; }).join('')}
+      </div>
+      <button type="button" class="btn small" data-day="${t}" style="margin-top:12px;width:100%">Heute</button>`;
   };
-  cal.addEventListener('touchend', finish, { passive: true });
-  cal.addEventListener('touchcancel', finish, { passive: true });
+  openSheet(`<h3>Monat</h3><div id="mo-body"></div>`, sheet => {
+    draw(sheet);
+    const shift = dir => { const d = parseKey(m); d.setMonth(d.getMonth() + dir, 1); m = dateKey(d); draw(sheet); };
+    sheet.querySelector('#mo-body').addEventListener('click', e => {
+      const nav = e.target.closest('[data-mo]'); if (nav) return shift(+nav.dataset.mo);
+      const b = e.target.closest('[data-day]'); if (!b) return;
+      calSlide = b.dataset.day > sel ? 1 : -1; calStart = b.dataset.day === t ? null : b.dataset.day; closeSheet();
+    });
+    bindSwipe(sheet.querySelector('#mo-body'), shift);
+  });
 }
 // Seitlich wischen auf dem Handy: nächster/vorheriger Zeitraum
 function bindSwipe(el, onSwipe) {
@@ -1795,7 +1839,7 @@ VIEWS.kalender = () => {
   <div class="mcal-head">
     <div class="mcal-glass">
     <div class="mcal-top">
-      <span class="mcal-month">${MON[sel.getMonth()]}${sel.getFullYear() !== new Date().getFullYear() ? ' ' + sel.getFullYear() : ''}</span>
+      <span class="mcal-month" role="button" tabindex="0" aria-label="Monatsübersicht öffnen">${MON[sel.getMonth()]}${sel.getFullYear() !== new Date().getFullYear() ? ' ' + sel.getFullYear() : ''}</span>
       <span class="spacer"></span>
       <div class="mcal-pill"><button type="button" id="new-event" aria-label="Neuer Termin">${ICON.plus}</button></div>
     </div>
@@ -1840,6 +1884,7 @@ VIEWS.kalenderBind = () => {
   // Wochenleiste: Tag antippen, wischen = Woche wechseln
   const wk = $('#mcal-week');
   if (wk) {
+    $('.mcal-month')?.addEventListener('click', () => openMonthSheet(w));
     wk.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; calSlide = b.dataset.pick > w ? 1 : -1; calStart = b.dataset.pick; render(); });
     bindSwipe(wk, dir => { calSlide = dir; calStart = addDays(w, dir * 7); render(); });
     $('.mcal-head .allday') && $('.mcal-head').addEventListener('click', e => { const a = e.target.closest('.allday[data-ev]'); if (a) openEventFromEl(a); });
