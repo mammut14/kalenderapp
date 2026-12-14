@@ -2334,23 +2334,36 @@ function bindChecklistEditor(ed, btn) {
     bindChecklistEditor(area, ov.querySelector('.nf-check'));
     area.focus();
     placeCaretEnd(area);
-    // Herunterziehen an der Kopfleiste schließt
-    const head = ov.querySelector('.nf-head'), me = ov;
-    let y0 = null, dy = 0;
-    head.addEventListener('touchstart', e => { if (e.touches.length === 1 && !e.target.closest('.nf-back, .nf-check')) { y0 = e.touches[0].clientY; dy = 0; me.style.transition = 'none'; } }, { passive: true });
-    head.addEventListener('touchmove', e => {
-      if (y0 == null) return;
-      dy = Math.max(0, e.touches[0].clientY - y0);
-      if (dy > 4) { e.preventDefault(); area.blur(); }
-      me.style.transform = `translateY(${dy}px)`;
+    // Herunterziehen schließt: an der Kopfleiste immer, im Text, wenn er ganz oben steht (nicht gescrollt)
+    const me = ov;
+    let st = null;
+    me.addEventListener('touchstart', e => {
+      st = null;
+      if (e.touches.length !== 1 || e.target.closest('.nf-back, .nf-check, .box')) return;
+      const t = e.touches[0];
+      st = { x: t.clientX, y: t.clientY, head: !!e.target.closest('.nf-head'), on: false, dy: 0, t: Date.now() };
+    }, { passive: true });
+    me.addEventListener('touchmove', e => {
+      if (!st) return;
+      const t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
+      if (!st.on) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (!st.head && area.scrollTop > 0)) { st = null; return; }
+        st.on = true; me.style.transition = 'none'; area.blur(); getSelection().removeAllRanges();
+      }
+      e.preventDefault();
+      st.dy = Math.max(0, dy);
+      me.style.transform = `translateY(${st.dy}px)`;
     }, { passive: false });
     const end = () => {
-      if (y0 == null) return; y0 = null;
+      if (!st || !st.on) { st = null; return; }
+      const fast = st.dy / Math.max(1, Date.now() - st.t) > 0.6 && st.dy > 40;
+      const dy = st.dy; st = null;
       me.style.transition = 'transform .2s ease';
-      if (dy > 90) { me.style.transform = `translateY(${innerHeight}px)`; close(); }
+      if (dy > 110 || fast) { me.style.transform = `translateY(${innerHeight}px)`; close(); }
       else me.style.transform = '';
     };
-    head.addEventListener('touchend', end); head.addEventListener('touchcancel', end);
+    me.addEventListener('touchend', end); me.addEventListener('touchcancel', end);
   };
   document.addEventListener('focusin', e => {
     const ta = e.target;
