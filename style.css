@@ -1010,10 +1010,14 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .nf-check svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .nf-edit { flex: 1; overflow-y: auto; outline: none; color: var(--text); font-size: 17px; line-height: 1.5; padding: 14px 16px 40vh; -webkit-user-select: text; user-select: text; white-space: pre-wrap; word-break: break-word; }
 .nf-edit:empty::before, .nf-edit > div:only-child:has(> br:only-child)::before { content: attr(data-ph); color: var(--text-3); pointer-events: none; }
-.nf-edit .ck { position: relative; padding-left: 34px; min-height: 1.5em; }
-.nf-edit .ck .box { position: absolute; left: 0; top: .12em; width: 22px; height: 22px; border-radius: 50%; border: 1.6px solid var(--text-3); cursor: pointer; }
+.nf-edit .ck { position: relative; padding-left: 2em; min-height: 1.5em; }
+.nf-edit .ck .box { position: absolute; left: 0; top: .12em; width: 1.3em; height: 1.3em; box-sizing: border-box; border-radius: 50%; border: max(1.5px, .09em) solid var(--text-3); cursor: pointer; }
+.nf-edit .ck .box::before { content: ''; position: absolute; inset: -.4em; }
 .nf-edit .ck.on .box { background: var(--accent); border-color: var(--accent); }
-.nf-edit .ck.on .box::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid #18140b; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.nf-edit .ck.on .box::after { content: ''; position: absolute; left: 36%; top: 16%; width: 24%; height: 46%; border: solid #18140b; border-width: 0 max(2px, .12em) max(2px, .12em) 0; transform: rotate(45deg); }
 .nf-edit .ck.on { color: var(--text-3); }
 .nf-edit .ck.moved { animation: ckmove .35s ease; }
 @keyframes ckmove { from { opacity: .3; transform: translateY(-4px); } }
+
+.nf-size { flex: none; width: 34px; height: 36px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text-2); border-radius: 10px; font-size: 13px; font-weight: 600; padding: 0; }
+.nf-size.big { font-size: 19px; }

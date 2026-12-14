@@ -2265,11 +2265,15 @@ function bindChecklistEditor(ed, btn) {
     }
     ed.focus();
   });
-  // Kästchen antippen = abhaken
-  ed.addEventListener('click', e => {
-    const box = e.target.closest && e.target.closest('.box');
-    if (!box) return;
-    e.preventDefault();
+  // Kästchen antippen = abhaken, ohne dass das Textfeld den Fokus bekommt (sonst springt die Tastatur auf)
+  const boxAt = e => e.target.closest && e.target.closest('.box');
+  let touchBox = null;
+  ed.addEventListener('touchstart', e => { const b = boxAt(e); if (b) { e.preventDefault(); touchBox = b; } }, { passive: false });
+  ed.addEventListener('touchend', e => { if (touchBox) { e.preventDefault(); const b = touchBox; touchBox = null; toggleBox(b); } }, { passive: false });
+  ed.addEventListener('touchcancel', () => { touchBox = null; });
+  ed.addEventListener('mousedown', e => { if (boxAt(e)) e.preventDefault(); });
+  ed.addEventListener('click', e => { const b = boxAt(e); if (b) { e.preventDefault(); toggleBox(b); } });
+  function toggleBox(box) {
     const item = box.parentNode, on = item.classList.toggle('on');
     // Abgehakte Punkte wandern ans Ende ihrer Checkliste, wieder geöffnete zurück über die abgehakten
     let first = item, last = item;
@@ -2280,7 +2284,7 @@ function bindChecklistEditor(ed, btn) {
     if (on) { const lastEl = others[others.length - 1]; if (lastEl) lastEl.after(item); }
     else { const firstDone = others.find(n => n.classList.contains('on')); if (firstDone) firstDone.before(item); else if (others.length) others[others.length - 1].after(item); }
     item.classList.add('moved'); setTimeout(() => item.classList.remove('moved'), 350);
-  });
+  }
   // Zeilenumbruch: in einer Checkliste entsteht ein neuer Punkt, ein leerer Punkt beendet die Liste
   ed.addEventListener('beforeinput', e => {
     if (e.inputType !== 'insertParagraph' && e.inputType !== 'insertLineBreak') return;
@@ -2336,6 +2340,7 @@ function bindChecklistEditor(ed, btn) {
     ov = document.createElement('div');
     ov.className = 'notes-full';
     ov.innerHTML = `<div class="nf-head"><button type="button" class="nf-back">${'‹'} Zurück</button><span class="nf-title">${esc(title || 'Notizen')}</span>
+        <button type="button" class="nf-size" data-fs="-1" aria-label="Schrift kleiner">A</button><button type="button" class="nf-size big" data-fs="1" aria-label="Schrift größer">A</button>
         <button type="button" class="nf-check" aria-label="Checkliste"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/></svg></button><span class="nf-grab"></span></div>
       <div class="nf-edit" contenteditable="true" data-ph="${esc(ta.placeholder || 'Notizen')}"></div>`;
     const area = ov.querySelector('.nf-edit');
@@ -2343,6 +2348,13 @@ function bindChecklistEditor(ed, btn) {
     document.body.appendChild(ov);
     ov.querySelector('.nf-back').onclick = close;
     bindChecklistEditor(area, ov.querySelector('.nf-check'));
+    // Schriftgröße (merkt sich das Gerät); die Kreise der Checkliste wachsen mit, da sie in em bemessen sind
+    const fs = () => Math.min(34, Math.max(13, state.ui.notesFont || 17));
+    area.style.fontSize = fs() + 'px';
+    ov.querySelectorAll('[data-fs]').forEach(b => {
+      b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault());
+      b.onclick = () => { state.ui.notesFont = fs() + 2 * +b.dataset.fs; area.style.fontSize = fs() + 'px'; save(); };
+    });
     area.focus();
     placeCaretEnd(area);
     // Herunterziehen schließt: an der Kopfleiste immer, im Text, wenn er ganz oben steht (nicht gescrollt)
@@ -2350,7 +2362,7 @@ function bindChecklistEditor(ed, btn) {
     let st = null;
     me.addEventListener('touchstart', e => {
       st = null;
-      if (e.touches.length !== 1 || e.target.closest('.nf-back, .nf-check, .box')) return;
+      if (e.touches.length !== 1 || e.target.closest('.nf-back, .nf-check, .nf-size, .box')) return;
       const t = e.touches[0];
       st = { x: t.clientX, y: t.clientY, head: !!e.target.closest('.nf-head'), on: false, dy: 0, t: Date.now() };
     }, { passive: true });
