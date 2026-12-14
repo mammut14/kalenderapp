@@ -210,6 +210,19 @@ function normTime(v, field) {
   if (!m || +m[1] > 23 || +(m[2] || 0) > 59) throw new Error(`Ungültige Uhrzeit für ${field}: „${v}“ (erwartet HH:MM)`);
   return `${pad2(m[1])}:${m[2] || '00'}`;
 }
+// Wochentage: ["Mo","Mi"], "Mo, Mi", [1,3] (0 = Sonntag)
+function parseWeekdays(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const names = { so: 0, mo: 1, di: 2, mi: 3, do: 4, fr: 5, sa: 6, su: 0, tu: 2, we: 3, th: 4 };
+  const list = (Array.isArray(v) ? v : String(v).split(/[\s,;/]+/)).filter(x => x !== '');
+  const out = list.map(x => {
+    if (typeof x === 'number' || /^\d$/.test(String(x))) { const n = +x; if (n >= 0 && n <= 6) return n; }
+    const k = String(x).trim().toLowerCase().slice(0, 2);
+    if (k in names) return names[k];
+    throw new Error(`Unbekannter Wochentag: „${x}“ (z. B. Mo, Di, Mi, Do, Fr, Sa, So)`);
+  });
+  return [...new Set(out)].sort();
+}
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // ----- Hilfen für die Daten der App
@@ -227,7 +240,7 @@ function taskOut(data, t) {
   if (!t.date) o.todo_liste = true;
   if (t.notes) o.notizen = t.notes;
   if (t.estimate) o.schaetzung_min = t.estimate;
-  if (t.recurId) o.wiederkehrend = true;
+  if (t.recurId) { const r = data.recurring.find(x => x.id === t.recurId); o.wiederkehrend = r ? `${r.every === 2 ? 'alle 2 Wochen' : 'jede Woche'} (${(r.weekdays || []).map(d => WDN[d]).join(', ')})` : true; if (r) o.serie_id = r.id; }
   const ms = trackedMs(data, t.id); if (ms) o.erfasst_min = Math.round(ms / 60000);
   if (data.running && data.running.taskId === t.id) o.timer_laeuft = true;
   return o;
@@ -295,7 +308,8 @@ function eventsBetween(data, from, to) {
       const span = Math.max(0, dnum(e.endDate || e.date) - dnum(e.date));
       const o = { id: e.id, titel: e.title, datum: k, start: e.start, ende: e.end, kategorie: questName(data, e.questId) };
       if (span) o.end_datum = addDaysK(k, span);
-      if (e.repeat && e.repeat.freq && e.repeat.freq !== 'none') o.wiederholung = e.repeat.freq;
+      if (e.repeat && e.repeat.freq && e.repeat.freq !== 'none') o.wiederholung = e.repeat.freq === 'custom' && e.repeat.unit === 'week'
+        ? `${e.repeat.interval === 2 ? 'alle 2 Wochen' : 'wöchentlich'} (${(e.repeat.weekdays || []).map(d => WDN[d]).join(', ')})` : e.repeat.freq;
       if (e.notes) o.notizen = e.notes;
       out.push(o);
     }
@@ -360,9 +374,12 @@ const TOOLS = [
   },
   {
     name: 'aufgabe_anlegen', title: 'Aufgabe anlegen', annotations: RW,
-    description: 'Legt eine Aufgabe an. Ohne datum für heute; todo_liste: true legt sie ohne Tag in die To-Do-Liste.',
+    description: 'Legt eine Aufgabe an. Ohne datum für heute; todo_liste: true legt sie ohne Tag in die To-Do-Liste. ' +
+      'Mit wiederholung („woechentlich“ oder „alle_2_wochen“) und wochentage entsteht eine Serie; die App legt die Termine der nächsten 4 Wochen selbst an.',
     inputSchema: { type: 'object', required: ['titel'], properties: {
-      titel: { type: 'string' }, datum: { type: 'string', description: DATE_DESC }, todo_liste: { type: 'boolean' },
+      titel: { type: 'string' }, datum: { type: 'string', description: DATE_DESC + '; bei Serien der erste Tag' }, todo_liste: { type: 'boolean' },
+      wiederholung: { type: 'string', enum: ['nie', 'woechentlich', 'alle_2_wochen'] },
+      wochentage: { type: 'array', items: { type: 'string' }, description: 'z. B. ["Mo","Do"]; Standard: Wochentag von datum' },
       kategorie: { type: 'string', description: 'Name einer vorhandenen Kategorie' }, notizen: { type: 'string' },
       schaetzung_min: { type: 'number', description: 'geschätzte Dauer in Minuten' },
     } },
@@ -371,6 +388,20 @@ const TOOLS = [
       if (!title) throw new Error('Titel fehlt.');
       return mutate(env, data => {
         const q = findQuest(data, args.kategorie);
+        const every = { woechentlich: 1, alle_2_wochen: 2 }[args.wiederholung] || 0;
+        if (every) {
+          let date = normDate(args.datum) || todayKey();
+          const weekdays = parseWeekdays(args.wochentage) || [wday(date)];
+          for (let i = 0; i < 7 && !weekdays.includes(wday(date)); i++) date = addDaysK(date, 1); // erster passender Tag
+          const r = { id: uid(), start: date, skip: [], title, questId: q ? q.id : null, estimate: Math.max(0, Math.round(+args.schaetzung_min || 0)),
+            notes: String(args.notizen || ''), weekdays, every };
+          data.recurring.push(r);
+          const t = { id: 'r_' + r.id + '_' + date, title, questId: r.questId, date, order: nextOrder(data, date), done: false, doneAt: null,
+            notes: r.notes, estimate: r.estimate, recurId: r.id, recurDate: date };
+          data.tasks.push(t);
+          rememberTitle(data, title, t.questId);
+          return { angelegt: taskOut(data, t), serie: { id: r.id, rhythmus: every === 2 ? 'alle 2 Wochen' : 'jede Woche', wochentage: weekdays.map(d => WDN[d]), ab: date } };
+        }
         const date = args.todo_liste ? null : (normDate(args.datum) || todayKey());
         const t = { id: uid(), title, questId: q ? q.id : null, date, order: nextOrder(data, date), done: false, doneAt: null,
           notes: String(args.notizen || ''), estimate: Math.max(0, Math.round(+args.schaetzung_min || 0)) };
@@ -426,6 +457,24 @@ const TOOLS = [
     },
   },
   {
+    name: 'aufgaben_serie_beenden', title: 'Aufgaben-Serie beenden', annotations: { ...RW, destructiveHint: true },
+    description: 'Beendet eine wiederkehrende Aufgabe (serie_id aus aufgaben_lesen): offene Aufgaben der Serie ab ab_datum (Standard: heute) werden entfernt, Erledigtes bleibt.',
+    inputSchema: { type: 'object', required: ['serie_id'], properties: { serie_id: { type: 'string' }, ab_datum: { type: 'string', description: DATE_DESC } } },
+    async run(args, env) {
+      return mutate(env, data => {
+        const r = data.recurring.find(x => x.id === args.serie_id);
+        if (!r) throw new Error('Serie nicht gefunden: ' + args.serie_id);
+        const from = normDate(args.ab_datum, 'ab_datum') || todayKey();
+        const gone = data.tasks.filter(x => x.recurId === r.id && !x.done && x.date && x.date >= from);
+        data.tasks = data.tasks.filter(x => !gone.includes(x));
+        gone.forEach(x => tombstone(data, x.id));
+        if (from <= r.start) { data.recurring = data.recurring.filter(x => x !== r); tombstone(data, r.id); }
+        else r.until = addDaysK(from, -1);
+        return `Serie „${r.title}“ ab ${from} beendet (${gone.length} offene Aufgaben entfernt).`;
+      });
+    },
+  },
+  {
     name: 'termine_lesen', title: 'Termine lesen', annotations: RO,
     description: 'Termine (feste Zeitblöcke, inkl. Wiederholungen) in einem Zeitraum, Standard: heute bis in 7 Tagen. Ohne die eingebundenen iCloud-Kalender.',
     inputSchema: { type: 'object', properties: { von: { type: 'string', description: DATE_DESC }, bis: { type: 'string', description: DATE_DESC } } },
@@ -437,11 +486,12 @@ const TOOLS = [
   },
   {
     name: 'termin_anlegen', title: 'Termin anlegen', annotations: RW,
-    description: 'Trägt einen Termin (fester Zeitblock) ein. Optional wöchentliche/tägliche/monatliche Wiederholung.',
+    description: 'Trägt einen Termin (fester Zeitblock) ein. Optional als Serie: täglich, wöchentlich, alle 2 Wochen (auch an mehreren Wochentagen), monatlich, jährlich, optional mit Enddatum.',
     inputSchema: { type: 'object', required: ['titel', 'datum', 'start', 'ende'], properties: {
       titel: { type: 'string' }, datum: { type: 'string', description: DATE_DESC }, start: { type: 'string', description: 'HH:MM' }, ende: { type: 'string', description: 'HH:MM' },
       end_datum: { type: 'string', description: 'nur bei Terminen über mehrere Tage' }, kategorie: { type: 'string' }, notizen: { type: 'string' },
       wiederholung: { type: 'string', enum: ['nie', 'taeglich', 'woechentlich', 'alle_2_wochen', 'monatlich', 'jaehrlich'] },
+      wochentage: { type: 'array', items: { type: 'string' }, description: 'nur bei woechentlich/alle_2_wochen: mehrere Tage, z. B. ["Mo","Mi"]' },
       wiederholung_bis: { type: 'string', description: 'letzter Tag der Serie (optional)' },
     } },
     async run(args, env) {
@@ -456,8 +506,11 @@ const TOOLS = [
       const until = normDate(args.wiederholung_bis, 'wiederholung_bis') || null;
       return mutate(env, data => {
         const q = findQuest(data, args.kategorie);
+        const wds = (freq === 'weekly' || freq === 'biweekly') ? parseWeekdays(args.wochentage) : null;
+        let repeat = freq === 'none' ? { freq } : { freq, until };
+        if (wds && !(wds.length === 1 && wds[0] === wday(date))) repeat = { freq: 'custom', interval: freq === 'biweekly' ? 2 : 1, unit: 'week', weekdays: wds, until };
         const e = { id: uid(), title, start, end, questId: q ? q.id : null, notes: String(args.notizen || ''), track: false, trackFrom: null,
-          date, endDate, repeat: freq === 'none' ? { freq } : { freq, until }, exceptions: [] };
+          date, endDate, repeat, exceptions: [] };
         data.events.push(e);
         return { angelegt: eventsBetween({ ...data, events: [e] }, date, date)[0] || { id: e.id, titel: title, datum: date, start, ende: end } };
       });

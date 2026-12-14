@@ -125,4 +125,4 @@ in der App beim nächsten Abgleich (spätestens nach 30 Sekunden). Die eingebund
 3. Im Chat über das Werkzeug-Menü „Leitstern“ einschalten und z. B. fragen: „Was steht heute an?“
 
 Werkzeuge: `leitstern_uebersicht`, `aufgaben_lesen`, `aufgabe_anlegen`, `aufgabe_aendern`, `aufgabe_loeschen`,
-`termine_lesen`, `termin_anlegen`, `termin_loeschen`, `zeiten_lesen`. Die URL enthält den Schlüssel, also nicht weitergeben.
+`aufgaben_serie_beenden`, `termine_lesen`, `termin_anlegen`, `termin_loeschen`, `zeiten_lesen`. Wiederkehrende Aufgaben (jede Woche / alle 2 Wochen an gewählten Wochentagen) und Terminserien kann Claude ebenfalls anlegen. Die URL enthält den Schlüssel, also nicht weitergeben.
