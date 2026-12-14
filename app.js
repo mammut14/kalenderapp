@@ -2205,6 +2205,60 @@ function closeSheet() {
   sheet.addEventListener('touchcancel', () => { if (st && st.on) reset(true); st = null; });
 })();
 
+// Handy: Notizen von Aufgaben und Terminen im Vollbild bearbeiten. Antippen öffnet, „Zurück“ oder Herunterziehen
+// an der Kopfleiste schließt; der Text wandert zurück ins Notizfeld des Dialogs (gespeichert wird wie gewohnt dort).
+(function notesFullscreen() {
+  const narrow = () => !matchMedia('(min-width: 700px)').matches;
+  let ov = null, src = null;
+  const close = () => {
+    if (!ov) return;
+    const val = ov.querySelector('textarea').value;
+    if (src && document.body.contains(src)) { src.value = val; src.dispatchEvent(new Event('input', { bubbles: true })); }
+    ov.querySelector('textarea').blur();
+    ov.classList.add('closing');
+    const o = ov; ov = null; src = null;
+    setTimeout(() => o.remove(), 200);
+  };
+  const open = ta => {
+    src = ta;
+    const title = ta.closest('#sheet')?.querySelector('input[name="title"]')?.value || '';
+    ov = document.createElement('div');
+    ov.className = 'notes-full';
+    ov.innerHTML = `<div class="nf-head"><button type="button" class="nf-back">${'‹'} Zurück</button><span class="nf-title">${esc(title || 'Notizen')}</span><span class="nf-grab"></span></div>
+      <textarea placeholder="${esc(ta.placeholder || 'Notizen')}"></textarea>`;
+    const area = ov.querySelector('textarea');
+    area.value = ta.value;
+    document.body.appendChild(ov);
+    ov.querySelector('.nf-back').onclick = close;
+    area.focus();
+    // Herunterziehen an der Kopfleiste schließt
+    const head = ov.querySelector('.nf-head'), me = ov;
+    let y0 = null, dy = 0;
+    head.addEventListener('touchstart', e => { if (e.touches.length === 1 && !e.target.closest('.nf-back')) { y0 = e.touches[0].clientY; dy = 0; me.style.transition = 'none'; } }, { passive: true });
+    head.addEventListener('touchmove', e => {
+      if (y0 == null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      if (dy > 4) { e.preventDefault(); area.blur(); }
+      me.style.transform = `translateY(${dy}px)`;
+    }, { passive: false });
+    const end = () => {
+      if (y0 == null) return; y0 = null;
+      me.style.transition = 'transform .2s ease';
+      if (dy > 90) { me.style.transform = `translateY(${innerHeight}px)`; close(); }
+      else me.style.transform = '';
+    };
+    head.addEventListener('touchend', end); head.addEventListener('touchcancel', end);
+  };
+  document.addEventListener('focusin', e => {
+    const ta = e.target;
+    if (ov || !narrow() || !ta.matches || !ta.matches('#sheet textarea[name="notes"]')) return;
+    ta.blur();
+    open(ta);
+  });
+  // Dialog geht zu (z. B. Speichern über Tastatur) → Vollbild ebenfalls schließen
+  document.addEventListener('keydown', e => { if (ov && e.key === 'Escape') close(); });
+})();
+
 function openTaskSheet(t) {
   const rule = recurById(t.recurId);
   const repDays = rule ? rule.weekdays : [parseKey(t.date || todayKey()).getDay()];
