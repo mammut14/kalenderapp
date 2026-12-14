@@ -1375,6 +1375,7 @@ VIEWS.planBind = () => {
   board.addEventListener('scroll', () => { boardScroll = board.scrollLeft; }, { passive: true });
   $('#plan-today').onclick = () => scrollBoardToToday(true);
   enableBoardDrag(board);
+  enableBoardPan(board);
   document.querySelectorAll('.mini-add').forEach(f => {
     f.querySelectorAll('[data-pos]').forEach(b => b.addEventListener('click', () => { state.ui.addPos = b.dataset.pos; save(); render(); }));
     f.addEventListener('catchange', e => { state.ui.addQuest = e.detail; save(); f.querySelector('input').focus(); });
@@ -1391,6 +1392,38 @@ VIEWS.planBind = () => {
   });
 };
 let boardScroll = null;
+
+// Plan mit der Maus verschieben: auf freier Fläche (keine Aufgabe, kein Eingabefeld) gedrückt halten und seitlich ziehen
+function enableBoardPan(board) {
+  board.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('.task, button, input, select, textarea, a, form, .catpick, .catmenu')) return;
+    const x0 = e.clientX, y0 = e.clientY, left0 = board.scrollLeft, top0 = window.scrollY;
+    let on = false;
+    const move = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!on) {
+        if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+        on = true; board.classList.add('panning'); document.getSelection()?.removeAllRanges();
+      }
+      ev.preventDefault();
+      board.scrollLeft = left0 - dx;
+      window.scrollTo(window.scrollX, top0 - dy);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (!on) return;
+      board.classList.remove('panning');
+      // Danach keinen Klick auslösen
+      const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+}
 
 // ---------------------------------------------------------------- Ziehen & Ablegen im Wochen-Board
 // Maus: gedrückt halten und ziehen. Touch (iPhone): kurz lange drücken, dann ziehen.

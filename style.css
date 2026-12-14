@@ -988,3 +988,8 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .mo-grid button.sel span { background: var(--text); color: var(--bg); font-weight: 600; }
 .mo-grid button.sel.today span { background: var(--accent); color: #18140b; }
 .mo-grid button i { position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+
+/* Plan: freie Fläche mit der Maus ziehen = seitlich blättern */
+@media (pointer: fine) { .board { cursor: grab; } .board .task, .board input, .board button, .board form { cursor: auto; } .board .task:not(.done) { cursor: grab; } }
+.board.panning, .board.panning * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.board.panning { scroll-snap-type: none; scroll-behavior: auto; }
