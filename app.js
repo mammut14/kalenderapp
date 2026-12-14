@@ -2268,7 +2268,18 @@ function bindChecklistEditor(ed, btn) {
   // Kästchen antippen = abhaken
   ed.addEventListener('click', e => {
     const box = e.target.closest && e.target.closest('.box');
-    if (box) { e.preventDefault(); box.parentNode.classList.toggle('on'); }
+    if (!box) return;
+    e.preventDefault();
+    const item = box.parentNode, on = item.classList.toggle('on');
+    // Abgehakte Punkte wandern ans Ende ihrer Checkliste, wieder geöffnete zurück über die abgehakten
+    let first = item, last = item;
+    while (first.previousElementSibling?.classList.contains('ck')) first = first.previousElementSibling;
+    while (last.nextElementSibling?.classList.contains('ck')) last = last.nextElementSibling;
+    const run = []; for (let n = first; n; n = n.nextElementSibling) { run.push(n); if (n === last) break; }
+    const others = run.filter(n => n !== item);
+    if (on) { const lastEl = others[others.length - 1]; if (lastEl) lastEl.after(item); }
+    else { const firstDone = others.find(n => n.classList.contains('on')); if (firstDone) firstDone.before(item); else if (others.length) others[others.length - 1].after(item); }
+    item.classList.add('moved'); setTimeout(() => item.classList.remove('moved'), 350);
   });
   // Zeilenumbruch: in einer Checkliste entsteht ein neuer Punkt, ein leerer Punkt beendet die Liste
   ed.addEventListener('beforeinput', e => {
@@ -2325,7 +2336,7 @@ function bindChecklistEditor(ed, btn) {
     ov = document.createElement('div');
     ov.className = 'notes-full';
     ov.innerHTML = `<div class="nf-head"><button type="button" class="nf-back">${'‹'} Zurück</button><span class="nf-title">${esc(title || 'Notizen')}</span>
-        <button type="button" class="nf-check" aria-label="Checkliste">${ICON.check}</button><span class="nf-grab"></span></div>
+        <button type="button" class="nf-check" aria-label="Checkliste"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/></svg></button><span class="nf-grab"></span></div>
       <div class="nf-edit" contenteditable="true" data-ph="${esc(ta.placeholder || 'Notizen')}"></div>`;
     const area = ov.querySelector('.nf-edit');
     notesFromText(area, ta.value);

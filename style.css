@@ -1015,3 +1015,5 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .nf-edit .ck.on .box { background: var(--accent); border-color: var(--accent); }
 .nf-edit .ck.on .box::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid #18140b; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .nf-edit .ck.on { color: var(--text-3); }
+.nf-edit .ck.moved { animation: ckmove .35s ease; }
+@keyframes ckmove { from { opacity: .3; transform: translateY(-4px); } }
