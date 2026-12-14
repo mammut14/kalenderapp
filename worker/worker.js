@@ -475,6 +475,75 @@ const TOOLS = [
     },
   },
   {
+    name: 'muster_lesen', title: 'Muster aus den Daten', annotations: RO,
+    description: 'Wertet die erfasste Zeit der letzten Wochen aus (Standard 8): wann jede Kategorie typischerweise erledigt wird ' +
+      '(Wochentage, Tageszeiten, übliche Startzeit, typische Blocklänge) und wie lange Aufgaben wirklich dauern (Median je Aufgabentitel, ' +
+      'Vergleich mit der Schätzung). Nutze das, um Zeiten realistisch zu schätzen und Aufgaben passend einzuplanen.',
+    inputSchema: { type: 'object', properties: {
+      wochen: { type: 'number', description: 'Zeitraum rückwärts ab heute, 1–52 (Standard 8)' },
+      kategorie: { type: 'string', description: 'nur diese Kategorie' },
+      suche: { type: 'string', description: 'nur Aufgaben, deren Titel das enthält' },
+    } },
+    async run(args, env) {
+      const { data } = await readState(env);
+      const weeks = Math.min(52, Math.max(1, Math.round(+args.wochen || 8)));
+      const to = todayKey(), from = addDaysK(to, -7 * weeks + 1);
+      const fromMs = Date.parse(from + 'T00:00:00Z') - tzOffsetMs(from);
+      const q = args.kategorie ? findQuest(data, args.kategorie) : null;
+      const needle = args.suche ? String(args.suche).toLowerCase() : '';
+      const median = a => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+      const mins = ms => Math.round(ms / 60000);
+      const SLOTS = [['früh (vor 8)', 0, 8], ['vormittags (8–12)', 8, 12], ['mittags (12–14)', 12, 14], ['nachmittags (14–18)', 14, 18], ['abends (18–22)', 18, 22], ['spät (ab 22)', 22, 24]];
+      const hourOf = ms => { const p = berlinParts(ms); return +p.hour + (+p.minute) / 60; };
+      const cats = {}, perTask = {};
+      for (const s of allSessions(data)) {
+        if (s.start < fromMs) continue;
+        const work = sessWork(s); if (work < 60000) continue;
+        const t = s.ev ? null : data.tasks.find(x => x.id === s.taskId);
+        const qid = s.ev ? s.questId : t && t.questId;
+        if (q && qid !== q.id) continue;
+        const title = s.ev ? s.title : (t ? t.title : null);
+        if (needle && !(title || '').toLowerCase().includes(needle)) continue;
+        const cat = questName(data, qid) || 'ohne Kategorie';
+        const c = cats[cat] || (cats[cat] = { ms: 0, wd: [0, 0, 0, 0, 0, 0, 0], slot: SLOTS.map(() => 0), starts: [], blocks: [], days: new Set() });
+        const k = dayKeyOf(s.start), h = hourOf(s.start);
+        c.ms += work; c.wd[wday(k)] += work; c.slot[SLOTS.findIndex(([, a, b]) => h >= a && h < b)] += work;
+        c.starts.push(h); c.blocks.push(work); c.days.add(k);
+        if (t) { const p = perTask[t.id] || (perTask[t.id] = { title: t.title, cat, ms: 0, est: t.estimate || 0, done: !!t.done }); p.ms += work; }
+      }
+      const fmtClockH = h => `${pad2(Math.floor(h))}:${pad2(Math.round((h % 1) * 60) % 60)}`;
+      const kategorien = Object.entries(cats).sort((a, b) => b[1].ms - a[1].ms).map(([name, c]) => {
+        const wdOrder = [1, 2, 3, 4, 5, 6, 0].filter(d => c.wd[d] > 0).sort((a, b) => c.wd[b] - c.wd[a]);
+        return {
+          kategorie: name, stunden: fmtH(c.ms), stunden_pro_woche: Math.round(c.ms / 36e5 / weeks * 10) / 10, aktive_tage: c.days.size,
+          haeufigste_wochentage: wdOrder.slice(0, 3).map(d => `${WDN[d]} (${Math.round(c.wd[d] / c.ms * 100)} %)`),
+          tageszeiten: SLOTS.map(([n], i) => [n, c.slot[i]]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(([n, v]) => `${n}: ${Math.round(v / c.ms * 100)} %`),
+          uebliche_startzeit: fmtClockH(median(c.starts)), typischer_block_min: mins(median(c.blocks)), anzahl_bloecke: c.blocks.length,
+        };
+      });
+      // Dauer je Aufgabentitel (Aufgaben mit gleichem Titel zusammengefasst, z. B. wiederkehrende)
+      const byTitle = {};
+      for (const p of Object.values(perTask)) {
+        const k = p.title.trim().toLowerCase();
+        const b = byTitle[k] || (byTitle[k] = { titel: p.title.trim(), kategorie: p.cat, dauern: [], schaetzungen: [], erledigt: 0 });
+        b.dauern.push(p.ms); if (p.est) b.schaetzungen.push([p.est * 60000, p.ms]); if (p.done) b.erledigt++;
+      }
+      const aufgaben = Object.values(byTitle).sort((a, b) => b.dauern.length - a.dauern.length || median(b.dauern) - median(a.dauern)).slice(0, 25).map(b => {
+        const o = { titel: b.titel, kategorie: b.kategorie, anzahl: b.dauern.length, median_min: mins(median(b.dauern)) };
+        if (b.dauern.length > 1) { o.min_min = mins(Math.min(...b.dauern)); o.max_min = mins(Math.max(...b.dauern)); }
+        if (b.schaetzungen.length) o.tatsaechlich_vs_geschaetzt = Math.round(median(b.schaetzungen.map(([e, a]) => a / e)) * 100) / 100;
+        return o;
+      });
+      const est = Object.values(perTask).filter(p => p.est && p.done);
+      return {
+        zeitraum: { von: from, bis: to, wochen: weeks },
+        kategorien, aufgaben,
+        schaetzgenauigkeit: est.length ? { aufgaben: est.length, faktor_median: Math.round(median(est.map(p => p.ms / (p.est * 60000))) * 100) / 100,
+          hinweis: 'Faktor > 1: Aufgaben dauern länger als geschätzt' } : 'Keine erledigten Aufgaben mit Schätzung im Zeitraum',
+      };
+    },
+  },
+  {
     name: 'termine_lesen', title: 'Termine lesen', annotations: RO,
     description: 'Termine (feste Zeitblöcke, inkl. Wiederholungen) in einem Zeitraum, Standard: heute bis in 7 Tagen. Ohne die eingebundenen iCloud-Kalender.',
     inputSchema: { type: 'object', properties: { von: { type: 'string', description: DATE_DESC }, bis: { type: 'string', description: DATE_DESC } } },
