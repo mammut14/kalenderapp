@@ -182,7 +182,7 @@ function genRecurring() {
     if (!r.weekdays || !r.weekdays.length) continue;
     for (let i = 0; i < RECUR_DAYS; i++) {
       const d = addDays(t, i);
-      if (d < r.start || (r.skip || []).includes(d) || !r.weekdays.includes(parseKey(d).getDay())) continue;
+      if (d < r.start || (r.until && d > r.until) || (r.skip || []).includes(d) || !recurOn(r, d)) continue;
       const id = 'r_' + r.id + '_' + d;
       if ((state.deleted && state.deleted[id]) || state.tasks.some(x => x.id === id || (x.recurId === r.id && x.recurDate === d))) continue;
       state.tasks.push({ id, title: r.title, questId: r.questId || null, date: d, order: nextOrder(d, 'bottom'), done: false, doneAt: null,
@@ -192,6 +192,15 @@ function genRecurring() {
   }
   return n;
 }
+// Passt Tag d zur Serie? Wochentag stimmt und (bei „alle 2 Wochen“) richtige Woche ab Serienbeginn
+function recurOn(r, d) {
+  if (!r.weekdays.includes(parseKey(d).getDay())) return false;
+  const every = r.every || 1;
+  if (every === 1) return true;
+  const weeks = Math.round((dayNum(startOfWeek(d)) - dayNum(startOfWeek(r.start))) / 7);
+  return ((weeks % every) + every) % every === 0;
+}
+const recurLabel = r => (r.every || 1) === 2 ? 'Wiederholt sich alle 2 Wochen' : 'Wiederholt sich jede Woche';
 // Nächster passender Tag ab k (inklusive)
 function nextWeekday(k, weekdays) {
   for (let i = 0; i < 7; i++) { const d = addDays(k, i); if (weekdays.includes(parseKey(d).getDay())) return d; }
@@ -279,6 +288,39 @@ function deleteTask(task) {
     state.tasks.push(task);
     state.sessions.push(...removedSessions);
     save(); render();
+  });
+}
+
+// Wiederkehrende Aufgabe löschen: wie im Kalender fragen – nur diese, diese und folgende oder alle offenen
+function askDeleteRecurring(t, rule) {
+  openSheet(`
+    <h3>Wiederkehrende Aufgabe löschen</h3>
+    <p class="muted" style="margin:0 0 14px;font-size:14px">„${esc(t.title)}“ ${recurLabel(rule).replace('Wiederholt sich', 'wiederholt sich')}. Was möchtest du löschen?</p>
+    <div class="form"><div class="choice-btns">
+      <button type="button" class="btn danger" data-c="one">Nur diese Aufgabe</button>
+      <button type="button" class="btn danger" data-c="next">Diese und alle folgenden</button>
+      <button type="button" class="btn danger" data-c="all">Alle (Erledigtes bleibt)</button>
+      <button type="button" class="btn ghost" data-c="x">Abbrechen</button>
+    </div></div>`, sheet => {
+    sheet.querySelector('.choice-btns').onclick = e => {
+      const b = e.target.closest('[data-c]'); if (!b) return;
+      const c = b.dataset.c;
+      if (c === 'x') return closeSheet();
+      if (c === 'one') { deleteTask(t); closeSheet(); return; }
+      const snap = JSON.stringify({ tasks: state.tasks, recurring: state.recurring, sessions: state.sessions, running: state.running });
+      const from = c === 'all' ? '' : (t.date || todayKey());
+      // Offene Aufgaben der Serie ab dem Tag entfernen (erledigte bleiben als Verlauf)
+      const gone = state.tasks.filter(x => x === t || (x.recurId === rule.id && !x.done && (x.date || '') >= from));
+      for (const x of gone) if (state.running && state.running.taskId === x.id) state.running = null;
+      state.tasks = state.tasks.filter(x => !gone.includes(x));
+      if (c === 'all' || !from || from <= rule.start) state.recurring = state.recurring.filter(r => r !== rule);
+      else rule.until = addDays(from, -1);
+      for (const x of state.tasks) if (x.recurId === rule.id && !recurById(x.recurId)) { delete x.recurId; delete x.recurDate; }
+      save(); closeSheet();
+      toast(c === 'all' ? 'Serie gelöscht' : 'Diese und folgende gelöscht', 'Rückgängig', () => {
+        Object.assign(state, JSON.parse(snap)); save(); render();
+      });
+    };
   });
 }
 
@@ -666,7 +708,7 @@ function taskItem(t, { badge = '' } = {}) {
     <div class="t-row">
       <button class="check" data-act="done" aria-label="${t.done ? 'Als offen markieren' : 'Erledigt'}">${ICON.check}</button>
       ${chip(q)}
-      ${badge ? `<span class="t-badge">${badge}</span>` : ''}${recurById(t.recurId) ? `<span class="t-recur" title="Wiederholt sich jede Woche">↻</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
+      ${badge ? `<span class="t-badge">${badge}</span>` : ''}${recurById(t.recurId) ? `<span class="t-recur" title="${recurLabel(recurById(t.recurId))}">↻</span>` : ''}<span class="tracked" data-tracked="${t.id}"></span>${est}
       ${t.done ? '' : `<button class="play" data-act="timer" aria-label="${!t.date ? 'Als Aufgabe für heute starten' : running ? 'Timer pausieren' : 'Timer starten'}">${running ? ICON.pause : ICON.play}</button>`}
       ${t.notes ? ICON.note : ''}
     </div>
@@ -2146,7 +2188,7 @@ function openTaskSheet(t) {
       </div>
       <label class="check-row"><input type="checkbox" name="later" ${t.date ? '' : 'checked'}> Auf die To-Do-Liste (kein fester Tag)</label>
       <div class="field-like"><span>Wiederholen</span>
-        <div class="seg" id="t-rep"><button type="button" data-rep="0" class="${rule ? '' : 'on'}">Nie</button><button type="button" data-rep="1" class="${rule ? 'on' : ''}">Jede Woche</button></div>
+        <div class="seg" id="t-rep"><button type="button" data-rep="0" class="${rule ? '' : 'on'}">Nie</button><button type="button" data-rep="1" class="${rule && (rule.every || 1) === 1 ? 'on' : ''}">Jede Woche</button><button type="button" data-rep="2" class="${rule && rule.every === 2 ? 'on' : ''}">Alle 2 Wochen</button></div>
       </div>
       <div class="rep-days" id="t-days" ${rule ? '' : 'hidden'}>${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-wd="${d}" class="${repDays.includes(d) ? 'on' : ''}">${WD[d]}</button>`).join('')}</div>
       <label>Notizen<textarea name="notes" placeholder="Details, Links, nächste Schritte…">${esc(t.notes)}</textarea></label>
@@ -2167,10 +2209,10 @@ function openTaskSheet(t) {
     later.onchange = () => { if (later.checked) date.value = ''; else if (!date.value) date.value = todayKey(); };
     date.onchange = () => { later.checked = !date.value; };
     const repSeg = sheet.querySelector('#t-rep'), daysEl = sheet.querySelector('#t-days');
-    let repOn = !!rule;
+    let repOn = !!rule, every = rule ? (rule.every || 1) : 1;
     repSeg.onclick = e => {
       const b = e.target.closest('[data-rep]'); if (!b) return;
-      repOn = b.dataset.rep === '1';
+      repOn = b.dataset.rep !== '0'; if (repOn) every = +b.dataset.rep;
       repSeg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       daysEl.hidden = !repOn;
     };
@@ -2193,10 +2235,13 @@ function openTaskSheet(t) {
       let msg = '';
       if (repOn) {
         const r = rule || { id: uid(), start: t.date, skip: [] };
-        if (!rule) { state.recurring.push(r); t.recurId = r.id; t.recurDate = t.date; msg = 'Wiederholt sich ab jetzt jede Woche'; }
-        Object.assign(r, { title: t.title, questId: t.questId, estimate: t.estimate, notes: t.notes, weekdays });
-        // Spätere, noch offene Termine übernehmen die Änderungen; abgewählte Wochentage fallen weg
-        dropFutureRecurring(r.id, t, x => x.date > t.date && !weekdays.includes(parseKey(x.date).getDay()));
+        // Wechsel auf „alle 2 Wochen“: Rhythmus zählt ab der Woche dieser Aufgabe
+        if (rule && (rule.every || 1) !== every) r.start = t.date;
+        if (!rule) { state.recurring.push(r); t.recurId = r.id; t.recurDate = t.date; }
+        Object.assign(r, { title: t.title, questId: t.questId, estimate: t.estimate, notes: t.notes, weekdays, every });
+        if (!rule || (rule && msg === '' && (rule.every || 1) !== every)) msg = recurLabel(r).replace('Wiederholt sich', 'Wiederholt sich ab jetzt');
+        // Spätere, noch offene Termine übernehmen die Änderungen; nicht mehr passende Tage fallen weg
+        dropFutureRecurring(r.id, t, x => x.date > t.date && !recurOn(r, x.date));
         for (const x of state.tasks) if (x !== t && x.recurId === r.id && !x.done && x.date > t.date) Object.assign(x, { title: r.title, questId: r.questId, estimate: r.estimate });
       } else if (rule) {
         // Serie beenden: diese Aufgabe bleibt, spätere offene Termine werden entfernt
@@ -2210,7 +2255,7 @@ function openTaskSheet(t) {
       if (msg) toast(msg);
     };
     sheet.querySelector('#t-cancel').onclick = closeSheet;
-    sheet.querySelector('#t-del').onclick = () => { deleteTask(t); closeSheet(); };
+    sheet.querySelector('#t-del').onclick = () => { if (rule) askDeleteRecurring(t, rule); else { deleteTask(t); closeSheet(); } };
     sheet.querySelector('#add-min-btn').onclick = () => {
       const m = parseInt(sheet.querySelector('#add-min').value, 10);
       if (!m) return;

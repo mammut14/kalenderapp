@@ -15,9 +15,9 @@ Statt Zielen gibt es **Kategorien** (z. B. Studium, Sport, Haushalt).
 - **Vorschläge beim Eintippen** – beim Hinzufügen einer Aufgabe schlägt Leitstern frühere Aufgaben vor, die mit dem
   Getippten beginnen (z. B. „Hau“ → „Hausaufgaben“). Antippen übernimmt den Titel (und die frühere Kategorie);
   am Laptop auch mit ↓/↑ und Tab.
-- **Wiederkehrende Aufgaben** – im Aufgaben-Dialog „Wiederholen: Jede Woche“ und die Wochentage wählen (z. B. Mo).
+- **Wiederkehrende Aufgaben** – im Aufgaben-Dialog „Wiederholen: Jede Woche“ oder „Alle 2 Wochen“ und die Wochentage wählen (z. B. Mo).
   Leitstern legt die Aufgabe dann für die nächsten 4 Wochen an jedem dieser Tage an (Symbol ↻). Einzelne Termine
-  lassen sich abhaken, verschieben oder löschen, die Serie läuft weiter. Änderungen an Titel/Kategorie/Wochentagen
+  lassen sich abhaken, verschieben oder löschen; beim Löschen fragt Leitstern: nur diese, diese und folgende oder alle. Änderungen an Titel/Kategorie/Wochentagen
   gelten für alle späteren offenen Termine; „Nie“ beendet die Serie.
 - **To-Do-Liste** – nicht dringende Aufgaben ohne festen Tag (in „Heute“ und als Spalte im Plan). Play macht
   daraus die erste Aufgabe für heute (Kategorie „To-Do's“) und startet den Timer; erledigt verschwindet sie von der Liste.
