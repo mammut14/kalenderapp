@@ -64,6 +64,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem(STORE_KEY, JSON.stringify(state)), 120);
   if (typeof syncSoon === 'function') syncSoon();
+  if (typeof lockNotice === 'function') lockNotice();
 }
 function saveNow() { clearTimeout(saveTimer); localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
 window.addEventListener('pagehide', saveNow);
@@ -397,6 +398,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
 // ---------------------------------------------------------------- Rendern
 let rendered = '';
 function render() {
+  if (typeof lockNotice === 'function') lockNotice();
   rollOver();
   applyTheme();
   const r = route();
@@ -1681,6 +1683,31 @@ async function announce(title, body, phase) {
   } catch (e) {}
   try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); go('#fokus'); n.close(); }; setTimeout(() => n.close(), 15000); } catch (e) {}
 }
+// Sperrbildschirm: laufende Aufgabe als Mitteilung (nur dieses Gerät, Einstellung in state.ui.lockNotify).
+// Eine Web-App kann den Timer dort nicht live weiterzählen; die Mitteilung zeigt Aufgabe und Startzeit
+// und verschwindet, sobald der Timer stoppt.
+let lockKey = null;
+function lockNoticeOk() { return 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator; }
+async function lockNotice(force) {
+  const want = !!(state.ui && state.ui.lockNotify && lockNoticeOk() && state.running);
+  const t = want && taskById(state.running.taskId);
+  const key = t ? t.id + ':' + state.running.start + ':' + t.title : '';
+  if (!force && key === lockKey) return;
+  lockKey = key;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    const old = reg.getNotifications ? await reg.getNotifications({ tag: 'leitstern-aktiv' }) : [];
+    if (!t) { old.forEach(n => n.close()); return; }
+    const q = t.questId && questById(t.questId);
+    await reg.showNotification('▶ ' + t.title, {
+      body: 'Läuft seit ' + fmtTime(state.running.start) + (q ? ' · ' + q.name : '') + ' – Leitstern',
+      tag: 'leitstern-aktiv', renotify: false, silent: true, requireInteraction: true,
+      icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: '#fokus' },
+    });
+  } catch (e) {}
+}
+
 let popTimer;
 function showPomoPop(title, body, phase) {
   let el = $('#pomo-pop');
@@ -2862,8 +2889,14 @@ function openSettings(prefill) {
         <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Hell</option>
         <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Wie System</option>
       </select></label>
-      <div class="ical-box">
-        <div class="ical-head">Synchronisation Laptop ↔ iPhone</div>
+      <details class="ical-box set-sec">
+        <summary class="ical-head">Mitteilung<span class="set-sub">${state.ui.lockNotify && lockNoticeOk() ? 'Sperrbildschirm an' : 'aus'}</span></summary>
+        <label class="check-row"><input type="checkbox" id="lock-notify" ${state.ui.lockNotify && lockNoticeOk() ? 'checked' : ''}> Laufende Aufgabe auf dem Sperrbildschirm zeigen</label>
+        <p class="muted" style="font-size:13px;margin:0">Startest du den Timer einer Aufgabe, erscheint sie als Mitteilung auf dem Sperrbildschirm (mit Startzeit). Stoppst du den Timer, verschwindet sie wieder. Auf dem iPhone geht das nur in der Leitstern-App vom Home-Bildschirm. Die Einstellung gilt nur für dieses Gerät.</p>
+        <div class="ical-status" id="lock-status"></div>
+      </details>
+      <details class="ical-box set-sec">
+        <summary class="ical-head">Synchronisation Laptop ↔ iPhone<span class="set-sub">${syncOn() ? 'verbunden' : 'aus'}</span></summary>
         <p class="muted" style="font-size:13px;margin:0 0 4px">Gleicht Aufgaben, Termine, Zeiten und Einstellungen über deinen eigenen Cloudflare-Worker ab. Nutzt dieselbe Worker-Adresse und denselben Schlüssel wie der iCloud-Kalender.</p>
         <label>Verbindungslink einfügen (vom anderen Gerät)<input type="text" id="sync-paste" placeholder="https://…#verbinden=…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label>Worker-Adresse<input type="text" id="sync-url" value="${esc(sp.url || '')}" placeholder="https://leitstern-kalender.DEINNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -2873,9 +2906,9 @@ function openSettings(prefill) {
           ${syncOn() ? '<button type="button" class="btn small" id="sync-link">Verbindungslink fürs andere Gerät kopieren</button><button type="button" class="btn small ghost danger" id="sync-off">Trennen</button>' : ''}
         </div>
         <div class="ical-status" id="sync-status">${syncStatusText()}</div>
-      </div>
-      <div class="ical-box">
-        <div class="ical-head">iCloud-Kalender anzeigen</div>
+      </details>
+      <details class="ical-box set-sec">
+        <summary class="ical-head">iCloud-Kalender anzeigen<span class="set-sub">${s.ical?.url ? 'verbunden' : 'aus'}</span></summary>
         <p class="muted" style="font-size:13px;margin:0 0 10px">Zeigt einen freigegebenen iCloud-Kalender nur zum Lesen an und aktualisiert ihn alle 5 Minuten. Die Anleitung findest du in der README.</p>
         <label>Worker-Adresse<input type="text" name="icalUrl" value="${esc(s.ical?.url || '')}" placeholder="https://leitstern-kalender.DEINNAME.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label>Schlüssel<div class="row"><input type="text" name="icalKey" value="${esc(s.ical?.key || '')}" placeholder="langer geheimer Schlüssel" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" class="btn small" id="ical-gen">Erzeugen</button><button type="button" class="btn small" id="ical-copy">Kopieren</button></div></label>
@@ -2885,7 +2918,7 @@ function openSettings(prefill) {
           ${s.ical?.url ? '<button type="button" class="btn small ghost danger" id="ical-off">Trennen</button>' : ''}
         </div>
         <div class="ical-status" id="ical-status">${icalStatusText()}</div>
-      </div>
+      </details>
       <div>
         <div style="font-size:13px;font-weight:650;color:var(--text-2);margin-bottom:6px">Datensicherung</div>
         <p class="muted" style="font-size:13px;margin:0 0 8px">Deine Daten liegen nur auf diesem Gerät. Exportiere sie ab und zu als Datei, z. B. in iCloud Drive.</p>
@@ -2902,6 +2935,17 @@ function openSettings(prefill) {
     </form>`, sheet => {
     const f = sheet.querySelector('#set-form');
     f.elements.theme.onchange = () => { s.theme = f.elements.theme.value; save(); applyTheme(); };
+    // --- Mitteilung (Sperrbildschirm)
+    const ln = sheet.querySelector('#lock-notify'), lst = sheet.querySelector('#lock-status');
+    ln.onchange = async () => {
+      if (!ln.checked) { state.ui.lockNotify = false; save(); lockNotice(true); lst.textContent = ''; return; }
+      if (!('Notification' in window)) { ln.checked = false; lst.className = 'ical-status bad'; lst.textContent = 'Hier nicht möglich. Öffne Leitstern über das Symbol auf dem Home-Bildschirm.'; return; }
+      let p = Notification.permission;
+      if (p === 'default') { try { p = await Notification.requestPermission(); } catch (e) {} }
+      if (p !== 'granted') { ln.checked = false; lst.className = 'ical-status bad'; lst.textContent = 'Mitteilungen sind nicht erlaubt. iPhone: Einstellungen → Mitteilungen → Leitstern → Mitteilungen erlauben.'; return; }
+      state.ui.lockNotify = true; save(); lockNotice(true);
+      lst.className = 'ical-status good'; lst.textContent = state.running ? 'An. Die laufende Aufgabe wird jetzt angezeigt.' : 'An. Sobald du einen Timer startest, erscheint die Aufgabe auf dem Sperrbildschirm.';
+    };
     // --- Synchronisation
     const sst = sheet.querySelector('#sync-status');
     const setSt = (txt, cls) => { sst.textContent = txt; sst.className = 'ical-status ' + (cls || ''); };

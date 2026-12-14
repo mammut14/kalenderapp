@@ -1021,3 +1021,13 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 
 .nf-size { flex: none; width: 34px; height: 36px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text-2); border-radius: 10px; font-size: 13px; font-weight: 600; padding: 0; }
 .nf-size.big { font-size: 19px; }
+
+/* Einstellungen: aufklappbare Bereiche */
+.set-sec { padding: 0; gap: 0; }
+.set-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 14px; font-size: 15px; -webkit-tap-highlight-color: transparent; }
+.set-sec > summary::-webkit-details-marker { display: none; }
+.set-sec > summary::after { content: ''; width: 8px; height: 8px; border: solid var(--text-3); border-width: 0 2px 2px 0; transform: rotate(-45deg); margin-left: 4px; transition: transform .2s; flex: none; }
+.set-sec[open] > summary::after { transform: rotate(45deg); }
+.set-sec .set-sub { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--text-3); }
+.set-sec[open] { gap: 10px; padding-bottom: 14px; }
+.set-sec[open] > :not(summary) { margin-left: 14px; margin-right: 14px; }
