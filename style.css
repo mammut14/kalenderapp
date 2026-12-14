@@ -1002,7 +1002,16 @@ main.mode-prev { animation: mode-prev .24s ease-out; }
 .notes-full.closing { transform: translateY(100%); }
 .nf-head { position: relative; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 10px 12px 6px; border-bottom: 1px solid var(--line); touch-action: none; }
 .nf-back { border: 0; background: transparent; color: var(--accent); font-size: 17px; padding: 8px 6px; flex: none; }
-.nf-title { flex: 1; text-align: center; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 70px; }
+.nf-title { flex: 1; text-align: center; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nf-grab { position: absolute; top: 5px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line-2); }
 .notes-full textarea { flex: 1; width: 100%; border: 0; outline: none; resize: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; line-height: 1.5; padding: 14px 16px 24px; }
 @media (max-width: 699px) { #sheet textarea[name="notes"] { min-height: 110px; } }
+.nf-check { flex: none; width: 40px; height: 36px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--accent); border-radius: 10px; display: grid; place-items: center; }
+.nf-check svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.nf-edit { flex: 1; overflow-y: auto; outline: none; color: var(--text); font-size: 17px; line-height: 1.5; padding: 14px 16px 40vh; -webkit-user-select: text; user-select: text; white-space: pre-wrap; word-break: break-word; }
+.nf-edit:empty::before, .nf-edit > div:only-child:has(> br:only-child)::before { content: attr(data-ph); color: var(--text-3); pointer-events: none; }
+.nf-edit .ck { position: relative; padding-left: 34px; min-height: 1.5em; }
+.nf-edit .ck .box { position: absolute; left: 0; top: .12em; width: 22px; height: 22px; border-radius: 50%; border: 1.6px solid var(--text-3); cursor: pointer; }
+.nf-edit .ck.on .box { background: var(--accent); border-color: var(--accent); }
+.nf-edit .ck.on .box::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid #18140b; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.nf-edit .ck.on { color: var(--text-3); }

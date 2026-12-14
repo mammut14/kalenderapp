@@ -2205,6 +2205,105 @@ function closeSheet() {
   sheet.addEventListener('touchcancel', () => { if (st && st.on) reset(true); st = null; });
 })();
 
+// Notizen mit Checklisten: im Text als Zeilen „☐ …“ (offen) bzw. „☑ …“ (abgehakt) gespeichert,
+// im Vollbild-Editor als Zeilen mit antippbarem Kästchen dargestellt.
+const CK_OPEN = '☐', CK_DONE = '☑';
+function ckLine(text, on) {
+  const d = document.createElement('div'); d.className = 'ck' + (on ? ' on' : '');
+  const b = document.createElement('span'); b.className = 'box'; b.contentEditable = 'false'; d.appendChild(b);
+  if (text) d.appendChild(document.createTextNode(text)); else d.appendChild(document.createElement('br'));
+  return d;
+}
+function notesFromText(ed, text) {
+  ed.innerHTML = '';
+  for (const line of String(text || '').split('\n')) {
+    const m = /^([☐☑])\s?(.*)$/.exec(line);
+    if (m) { ed.appendChild(ckLine(m[2], m[1] === CK_DONE)); continue; }
+    const d = document.createElement('div');
+    if (line) d.textContent = line; else d.appendChild(document.createElement('br'));
+    ed.appendChild(d);
+  }
+}
+function notesToText(ed) {
+  const lines = [];
+  for (const n of ed.childNodes) {
+    if (n.nodeType === 3) { if (n.textContent) lines.push(n.textContent); continue; }
+    if (n.nodeType !== 1) continue;
+    if (n.tagName === 'BR') { lines.push(''); continue; }
+    const t = (n.innerText || n.textContent || '').replace(/\n$/, '');
+    lines.push(n.classList.contains('ck') ? (n.classList.contains('on') ? CK_DONE : CK_OPEN) + ' ' + t.replace(/^\n/, '') : t);
+  }
+  while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  return lines.join('\n').replace(/^\n+$/, '');
+}
+function placeCaretEnd(el) {
+  const r = document.createRange(); r.selectNodeContents(el.lastChild || el); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function bindChecklistEditor(ed, btn) {
+  const blockOf = node => { while (node && node.parentNode !== ed) node = node.parentNode; return node && node.nodeType === 1 ? node : null; };
+  const curBlock = () => { const s = getSelection(); return s.rangeCount ? blockOf(s.getRangeAt(0).startContainer) : null; };
+  // Lose Textknoten in Zeilen (div) packen, damit jede Zeile ein eigenes Element ist
+  const normalize = () => {
+    for (const n of [...ed.childNodes]) if (n.nodeType === 3 || (n.nodeType === 1 && n.tagName === 'BR')) { const d = document.createElement('div'); ed.insertBefore(d, n); d.appendChild(n); }
+    if (!ed.firstChild) ed.appendChild(Object.assign(document.createElement('div'), { innerHTML: '<br>' }));
+  };
+  const caretAt = (node, off) => { const r = document.createRange(); r.setStart(node, off); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  const caretAfterBox = d => { const box = d.querySelector(':scope > .box'); caretAt(d, box ? 1 : 0); };
+  // Checkliste an/aus für die aktuelle Zeile
+  btn.addEventListener('pointerdown', e => e.preventDefault()); // Fokus im Text lassen
+  btn.addEventListener('click', () => {
+    normalize();
+    let b = curBlock(); if (!b) { b = ed.lastChild; }
+    if (b.classList.contains('ck')) {
+      b.querySelector(':scope > .box')?.remove(); b.className = '';
+      if (!b.firstChild) b.appendChild(document.createElement('br'));
+      caretAt(b, b.childNodes.length && b.lastChild.nodeName === 'BR' ? 0 : b.childNodes.length);
+    } else {
+      const text = (b.innerText || '').replace(/\n$/, '');
+      const nb = ckLine(text, false); ed.replaceChild(nb, b); placeCaretEnd(nb);
+    }
+    ed.focus();
+  });
+  // Kästchen antippen = abhaken
+  ed.addEventListener('click', e => {
+    const box = e.target.closest && e.target.closest('.box');
+    if (box) { e.preventDefault(); box.parentNode.classList.toggle('on'); }
+  });
+  // Zeilenumbruch: in einer Checkliste entsteht ein neuer Punkt, ein leerer Punkt beendet die Liste
+  ed.addEventListener('beforeinput', e => {
+    if (e.inputType !== 'insertParagraph' && e.inputType !== 'insertLineBreak') return;
+    normalize();
+    const b = curBlock(); if (!b || !b.classList.contains('ck')) return;
+    e.preventDefault();
+    const text = (b.innerText || '').replace(/\n$/, '');
+    if (!text.trim()) { b.querySelector(':scope > .box')?.remove(); b.className = ''; if (!b.firstChild) b.appendChild(document.createElement('br')); caretAt(b, 0); return; }
+    const s = getSelection(), r = s.getRangeAt(0);
+    r.deleteContents();
+    const tail = document.createRange(); tail.setStart(r.startContainer, r.startOffset);
+    tail.setEnd(b, b.childNodes.length);
+    const box = b.querySelector(':scope > .box');
+    if (box && r.startContainer === b && r.startOffset === 0) tail.setStartAfter(box);
+    const frag = tail.extractContents();
+    const nb = ckLine('', false); nb.removeChild(nb.lastChild);
+    nb.appendChild(frag);
+    if (!nb.textContent) nb.appendChild(document.createElement('br'));
+    if (!b.textContent) b.appendChild(document.createElement('br'));
+    b.after(nb); caretAfterBox(nb);
+  });
+  // Rücktaste am Zeilenanfang einer Checkliste: Kästchen entfernen statt Zeilen zu verbinden
+  ed.addEventListener('beforeinput', e => {
+    if (e.inputType !== 'deleteContentBackward') return;
+    const s = getSelection(); if (!s.rangeCount || !s.isCollapsed) return;
+    const b = curBlock(); if (!b || !b.classList.contains('ck')) return;
+    const r = s.getRangeAt(0), pre = document.createRange(); pre.setStart(b, 0); pre.setEnd(r.startContainer, r.startOffset);
+    if (pre.toString().length) return;
+    e.preventDefault();
+    b.querySelector(':scope > .box')?.remove(); b.className = ''; if (!b.firstChild) b.appendChild(document.createElement('br')); caretAt(b, 0);
+  });
+  ed.addEventListener('input', normalize);
+}
+
 // Handy: Notizen von Aufgaben und Terminen im Vollbild bearbeiten. Antippen öffnet, „Zurück“ oder Herunterziehen
 // an der Kopfleiste schließt; der Text wandert zurück ins Notizfeld des Dialogs (gespeichert wird wie gewohnt dort).
 (function notesFullscreen() {
@@ -2212,9 +2311,10 @@ function closeSheet() {
   let ov = null, src = null;
   const close = () => {
     if (!ov) return;
-    const val = ov.querySelector('textarea').value;
+    const ed = ov.querySelector('.nf-edit');
+    const val = notesToText(ed);
     if (src && document.body.contains(src)) { src.value = val; src.dispatchEvent(new Event('input', { bubbles: true })); }
-    ov.querySelector('textarea').blur();
+    ed.blur();
     ov.classList.add('closing');
     const o = ov; ov = null; src = null;
     setTimeout(() => o.remove(), 200);
@@ -2224,17 +2324,20 @@ function closeSheet() {
     const title = ta.closest('#sheet')?.querySelector('input[name="title"]')?.value || '';
     ov = document.createElement('div');
     ov.className = 'notes-full';
-    ov.innerHTML = `<div class="nf-head"><button type="button" class="nf-back">${'‹'} Zurück</button><span class="nf-title">${esc(title || 'Notizen')}</span><span class="nf-grab"></span></div>
-      <textarea placeholder="${esc(ta.placeholder || 'Notizen')}"></textarea>`;
-    const area = ov.querySelector('textarea');
-    area.value = ta.value;
+    ov.innerHTML = `<div class="nf-head"><button type="button" class="nf-back">${'‹'} Zurück</button><span class="nf-title">${esc(title || 'Notizen')}</span>
+        <button type="button" class="nf-check" aria-label="Checkliste">${ICON.check}</button><span class="nf-grab"></span></div>
+      <div class="nf-edit" contenteditable="true" data-ph="${esc(ta.placeholder || 'Notizen')}"></div>`;
+    const area = ov.querySelector('.nf-edit');
+    notesFromText(area, ta.value);
     document.body.appendChild(ov);
     ov.querySelector('.nf-back').onclick = close;
+    bindChecklistEditor(area, ov.querySelector('.nf-check'));
     area.focus();
+    placeCaretEnd(area);
     // Herunterziehen an der Kopfleiste schließt
     const head = ov.querySelector('.nf-head'), me = ov;
     let y0 = null, dy = 0;
-    head.addEventListener('touchstart', e => { if (e.touches.length === 1 && !e.target.closest('.nf-back')) { y0 = e.touches[0].clientY; dy = 0; me.style.transition = 'none'; } }, { passive: true });
+    head.addEventListener('touchstart', e => { if (e.touches.length === 1 && !e.target.closest('.nf-back, .nf-check')) { y0 = e.touches[0].clientY; dy = 0; me.style.transition = 'none'; } }, { passive: true });
     head.addEventListener('touchmove', e => {
       if (y0 == null) return;
       dy = Math.max(0, e.touches[0].clientY - y0);
