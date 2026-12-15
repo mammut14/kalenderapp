@@ -3135,11 +3135,24 @@ function syncRemember(rev) {
   syncStatus = { ok: true, msg: '', at: syncMeta.lastAt };
 }
 async function syncFetch(method, body) {
-  const res = await fetch(syncEndpoint(), {
-    method, cache: 'no-store', keepalive: method === 'PUT' && JSON.stringify(body || '').length < 60000,
-    headers: Object.assign({ 'X-Leitstern-Key': syncMeta.key.trim() }, body ? { 'Content-Type': 'application/json' } : {}),
-    body: body ? JSON.stringify(body) : undefined,
+  const payload = body ? JSON.stringify(body) : undefined;
+  // keepalive nur beim Verlassen der App und nur für kleine Stände: Safari bricht keepalive-Anfragen
+  // über 64 KB (gezählt in Bytes, nicht Zeichen) bzw. mit CORS-Vorabfrage mit „Load failed“ ab.
+  const small = payload ? new Blob([payload]).size < 60000 : true;
+  const opts = keepalive => ({
+    method, cache: 'no-store', keepalive,
+    headers: Object.assign({ 'X-Leitstern-Key': syncMeta.key.trim() }, payload ? { 'Content-Type': 'application/json' } : {}),
+    body: payload,
   });
+  const step = method === 'PUT' ? 'Hochladen' : 'Abholen';
+  let res;
+  try {
+    const ka = method === 'PUT' && document.hidden && small;
+    try { res = await fetch(syncEndpoint(), opts(ka)); }
+    catch (e) { if (!ka) throw e; res = await fetch(syncEndpoint(), opts(false)); } // ohne keepalive nochmal
+  } catch (e) {
+    throw new Error(`Worker nicht erreichbar beim ${step} (offline?) – ${e.message}`);
+  }
   let data = null; try { data = await res.json(); } catch (e) {}
   if (res.status === 401) throw new Error('Schlüssel passt nicht zum Worker.');
   if (res.status === 404 || res.status === 405) throw new Error('Der Worker kennt /sync noch nicht – bitte den neuen worker.js einfügen und „Deploy“.');
@@ -3174,7 +3187,7 @@ async function syncNow({ quiet = true } = {}) {
     }
     throw new Error('Abgleich gerade nicht möglich, versuche es gleich noch einmal.');
   } catch (err) {
-    syncStatus = { ok: false, msg: err.message === 'Failed to fetch' ? 'Worker nicht erreichbar (offline?).' : err.message, at: syncStatus.at };
+    syncStatus = { ok: false, msg: err.message, at: syncStatus.at };
     if (!quiet) toast('Sync: ' + syncStatus.msg);
     return false;
   } finally {
