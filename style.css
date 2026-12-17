@@ -586,6 +586,15 @@ body.dragging .board { scroll-snap-type: none; }
 .ext-badge { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--qc); margin-right: 10px; vertical-align: 1px; }
 .ext-info { display: grid; gap: 8px; font-size: 14.5px; margin-bottom: 16px; }
 .ext-info p { margin: 4px 0 0; }
+.ext-info a, .note-link-inline { color: var(--accent); word-break: break-all; }
+/* Links aus Notizen als anklickbare Chips unter dem Notizfeld */
+.note-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.note-links[hidden] { display: none; }
+.note-link { display: inline-block; max-width: 100%; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line-2);
+  background: var(--surface); color: var(--accent); font-size: 13px; font-weight: 500; text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-link:hover { background: var(--surface-2); }
+.focus .note-links { width: min(560px, 100%); justify-content: flex-start; margin-top: 0; }
 .ical-box { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); }
 .ical-head { font-size: 14px; font-weight: 600; color: var(--text); }
 .ical-box .row input { min-width: 0; }

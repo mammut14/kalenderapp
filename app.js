@@ -114,6 +114,60 @@ function fmtHM(ms) {
 }
 function fmtTime(ts) { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// Links in Notizen: erkennt http://, https:// und www.-Adressen. Satzzeichen am Ende (. , ; : ! ?) und
+// schließende Klammern ohne passende öffnende gehören nicht zum Link. Liefert [{ index, text, href }].
+function findLinks(text) {
+  const s = String(text ?? ''), out = [], re = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  const count = (str, ch) => str.split(ch).length - 1;
+  let m;
+  while ((m = re.exec(s))) {
+    let url = m[0];
+    for (;;) {
+      const c = url.slice(-1);
+      if (/[.,;:!?…]/.test(c) || (pairs[c] && count(url, c) > count(url, pairs[c]))) url = url.slice(0, -1);
+      else break;
+    }
+    if (!/^(?:https?:\/\/|www\.)[^\s/.?#]/i.test(url)) continue; // nur „http://“ o. Ä. ohne Adresse
+    out.push({ index: m.index, text: url, href: /^www\./i.test(url) ? 'https://' + url : url });
+  }
+  return out;
+}
+// Text → sicheres HTML: alles escaped, Zeilenumbrüche als <br>, erkannte Adressen als Links (öffnen in neuem Tab)
+function linkifyHtml(text) {
+  const s = String(text ?? ''), br = x => esc(x).replace(/\n/g, '<br>');
+  let html = '', pos = 0;
+  for (const l of findLinks(s)) {
+    html += br(s.slice(pos, l.index)) + `<a class="note-link-inline" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.text)}</a>`;
+    pos = l.index + l.text.length;
+  }
+  return html + br(s.slice(pos));
+}
+// Unter einem Notizfeld die darin enthaltenen Links als anklickbare Chips zeigen (das Feld bleibt bearbeitbar).
+// Die Leiste steht außerhalb des <label>, damit ein Klick nicht das Textfeld fokussiert (Handy: Vollbild-Notizen).
+function attachNoteLinks(ta) {
+  if (!ta || ta._noteLinks) return;
+  const bar = document.createElement('div');
+  bar.className = 'note-links';
+  ta._noteLinks = bar;
+  (ta.closest('label') || ta).after(bar);
+  // Klicks/Berührungen nicht an Dialog oder Karte weitergeben (kein Ziehen, kein Bearbeiten)
+  for (const ev of ['click', 'pointerdown', 'mousedown', 'touchstart']) bar.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  const update = () => {
+    const seen = new Set(), links = findLinks(ta.value).filter(l => !seen.has(l.href) && seen.add(l.href));
+    bar.hidden = !links.length;
+    bar.replaceChildren(...links.map(l => {
+      const a = document.createElement('a');
+      a.className = 'note-link'; a.href = l.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = l.href;
+      const short = l.text.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+      a.textContent = '↗ ' + (short.length > 48 ? short.slice(0, 47) + '…' : short);
+      return a;
+    }));
+  };
+  ta.addEventListener('input', update);
+  update();
+}
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // ---------------------------------------------------------------- Daten-Logik
@@ -935,8 +989,8 @@ function openExtSheet(e) {
     <h3><span class="ext-badge" style="--qc:${evColor(e)}"></span>${esc(e.title)}</h3>
     <div class="ext-info">
       <div>${esc(when)}${e.recurring ? ' · wiederkehrend' : ''}</div>
-      ${e.location ? `<div class="muted">${esc(e.location)}</div>` : ''}
-      ${e.rawNotes ? `<p>${esc(e.rawNotes).replace(/\n/g, '<br>')}</p>` : ''}
+      ${e.location ? `<div class="muted">${linkifyHtml(e.location)}</div>` : ''}
+      ${e.rawNotes ? `<p>${linkifyHtml(e.rawNotes)}</p>` : ''}
       <p class="muted" style="font-size:12.5px">Aus deinem Kalender „${esc(icalCal(e.cal || 0).name)}“. Ändern kannst du ihn in der Kalender-App auf dem iPhone.</p>
     </div>
     <div class="form"><div class="actions"><span class="spacer"></span><button type="button" class="btn primary" id="ext-ok">OK</button></div></div>`,
@@ -1829,6 +1883,7 @@ VIEWS.fokusBind = () => {
   const sn = $('#f-shownotes'); if (sn) sn.onclick = () => { state.ui.focusNotes = true; save(); render(); $('#f-notes')?.focus(); };
   const hn = $('#f-hidenotes'); if (hn) hn.onclick = () => { state.ui.focusNotes = false; save(); render(); };
   $('#f-notes')?.addEventListener('input', e => { t.notes = e.target.value; save(); });
+  attachNoteLinks($('#f-notes'));
 };
 function completeInFocus(t) {
   const wasRunning = state.running && state.running.taskId === t.id;
@@ -2178,6 +2233,7 @@ function openSheet(html, bind) {
   sheet.hidden = false; bd.hidden = false;
   bd.onclick = closeSheet;
   bind(sheet);
+  sheet.querySelectorAll('textarea[name="notes"]').forEach(attachNoteLinks);
   const first = sheet.querySelector('[autofocus]');
   if (first && matchMedia('(min-width: 700px)').matches) first.focus();
 }
