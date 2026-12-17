@@ -144,29 +144,114 @@ function linkifyHtml(text) {
   }
   return html + br(s.slice(pos));
 }
-// Unter einem Notizfeld die darin enthaltenen Links als anklickbare Chips zeigen (das Feld bleibt bearbeitbar).
-// Die Leiste steht außerhalb des <label>, damit ein Klick nicht das Textfeld fokussiert (Handy: Vollbild-Notizen).
+// Link an einer Textstelle (oder überlappend mit einer Auswahl) finden
+function linkAt(text, start, end = start) {
+  return findLinks(text).find(l => start <= l.index + l.text.length && end >= l.index) || null;
+}
+function openLink(href) {
+  if (!href) return;
+  // Über einen echten Link öffnen: neuer Tab (iPhone-App: Safari) statt Popup-Fenster
+  const a = Object.assign(document.createElement('a'), { href, target: '_blank', rel: 'noopener noreferrer' });
+  document.body.appendChild(a); a.click(); a.remove();
+}
+// Notizfeld (textarea): Links direkt im Text unterstreichen und per Doppelklick öffnen; das Feld bleibt normal
+// bearbeitbar. Ein Textfeld kann einzelne Wörter nicht formatieren, daher liegt darüber eine durchsichtige
+// Ebene mit demselben Text, in der nur die Unterstreichung der Links sichtbar ist (klickt nicht mit).
 function attachNoteLinks(ta) {
   if (!ta || ta._noteLinks) return;
-  const bar = document.createElement('div');
-  bar.className = 'note-links';
-  ta._noteLinks = bar;
-  (ta.closest('label') || ta).after(bar);
-  // Klicks/Berührungen nicht an Dialog oder Karte weitergeben (kein Ziehen, kein Bearbeiten)
-  for (const ev of ['click', 'pointerdown', 'mousedown', 'touchstart']) bar.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  const wrap = document.createElement('div');
+  wrap.className = 'note-wrap';
+  ta.before(wrap);
+  const mir = document.createElement('div');
+  mir.className = 'note-mirror'; mir.setAttribute('aria-hidden', 'true');
+  wrap.append(ta, mir);
+  ta._noteLinks = mir;
+  const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize',
+    'textTransform', 'textIndent', 'textAlign', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'wordBreak', 'overflowWrap'];
+  let last = null;
+  const layout = () => {
+    const cs = getComputedStyle(ta);
+    for (const k of COPY) mir.style[k] = cs[k];
+    mir.style.top = ta.offsetTop + ta.clientTop + 'px'; mir.style.left = ta.offsetLeft + ta.clientLeft + 'px';
+    mir.style.width = ta.clientWidth + 'px'; mir.style.height = ta.clientHeight + 'px';
+    mir.scrollTop = ta.scrollTop;
+  };
   const update = () => {
-    const seen = new Set(), links = findLinks(ta.value).filter(l => !seen.has(l.href) && seen.add(l.href));
-    bar.hidden = !links.length;
-    bar.replaceChildren(...links.map(l => {
-      const a = document.createElement('a');
-      a.className = 'note-link'; a.href = l.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = l.href;
-      const short = l.text.replace(/^https?:\/\//i, '').replace(/\/$/, '');
-      a.textContent = '↗ ' + (short.length > 48 ? short.slice(0, 47) + '…' : short);
-      return a;
-    }));
+    if (ta.value !== last) {
+      last = ta.value;
+      const v = ta.value;
+      let html = '', pos = 0;
+      for (const l of findLinks(v)) { html += esc(v.slice(pos, l.index)) + `<span class="nl">${esc(l.text)}</span>`; pos = l.index + l.text.length; }
+      mir.innerHTML = html + esc(v.slice(pos)) + '\u200b';
+    }
+    layout();
   };
   ta.addEventListener('input', update);
+  ta.addEventListener('scroll', () => { mir.scrollTop = ta.scrollTop; });
+  if (window.ResizeObserver) new ResizeObserver(layout).observe(ta);
+  // Doppelklick auf einen Link öffnet ihn (Klick bleibt Bearbeiten)
+  ta.addEventListener('dblclick', e => {
+    const l = linkAt(ta.value, ta.selectionStart, ta.selectionEnd);
+    if (!l) return;
+    e.stopPropagation();
+    ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd);
+    openLink(l.href);
+  });
   update();
+}
+// Vollbild-Notizen (Handy): Links im bearbeitbaren Text als unterstrichene Spans; nur neu aufbauen, wenn sich die
+// Aufteilung in Text/Link geändert hat, und die Schreibmarke dabei erhalten.
+function relinkBlock(b) {
+  const box = b.querySelector(':scope > .box');
+  const nodes = [...b.childNodes].filter(n => n !== box);
+  const text = nodes.map(n => n.nodeName === 'BR' ? '' : n.textContent).join('');
+  const want = []; let pos = 0;
+  for (const l of findLinks(text)) { if (l.index > pos) want.push([0, text.slice(pos, l.index)]); want.push([1, l.text]); pos = l.index + l.text.length; }
+  if (pos < text.length) want.push([0, text.slice(pos)]);
+  const have = [];
+  for (const n of nodes) {
+    if (n.nodeName === 'BR') continue;
+    const isL = n.nodeType === 1 && n.classList.contains('nf-link') ? 1 : 0;
+    if (n.nodeType === 1 && !isL && n.nodeName !== 'SPAN') return; // unbekanntes Element: in Ruhe lassen
+    if (!isL && have.length && !have[have.length - 1][0]) have[have.length - 1][1] += n.textContent; else have.push([isL, n.textContent]);
+  }
+  if (have.filter(h => h[1]).map(h => h.join('|')).join('\n') === want.map(w => w.join('|')).join('\n')) return;
+  // Schreibmarke als Zeichenposition merken
+  const sel = getSelection();
+  let caret = -1;
+  if (sel.rangeCount && b.contains(sel.anchorNode)) {
+    const r = document.createRange(); r.setStart(b, box ? 1 : 0); r.setEnd(sel.anchorNode, sel.anchorOffset);
+    caret = r.toString().length;
+  }
+  nodes.forEach(n => n.remove());
+  for (const [isL, t] of want) {
+    if (isL) { const sp = document.createElement('span'); sp.className = 'nf-link'; sp.textContent = t; b.appendChild(sp); }
+    else b.appendChild(document.createTextNode(t));
+  }
+  if (!text) b.appendChild(document.createElement('br'));
+  if (caret >= 0) {
+    let left = caret;
+    const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) {
+      if (left <= n.length) { const r = document.createRange(); r.setStart(n, left); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); return; }
+      left -= n.length;
+    }
+  }
+}
+function bindEditorLinks(ed) {
+  const relinkAll = () => { for (const b of ed.children) relinkBlock(b); };
+  relinkAll();
+  ed.addEventListener('input', e => { if (!e.isComposing) relinkAll(); });
+  ed.addEventListener('compositionend', relinkAll);
+  const hrefOf = sp => findLinks(sp.textContent)[0]?.href;
+  ed.addEventListener('dblclick', e => { const sp = e.target.closest?.('.nf-link'); if (sp) { e.preventDefault(); openLink(hrefOf(sp)); } });
+  // iPhone: Doppeltippen auf den Link (dblclick kommt in bearbeitbarem Text nicht zuverlässig an)
+  let lastTap = null;
+  ed.addEventListener('touchend', e => {
+    const sp = e.target.closest?.('.nf-link'); const now = Date.now();
+    if (sp && lastTap && lastTap.sp === sp && now - lastTap.t < 400) { e.preventDefault(); lastTap = null; openLink(hrefOf(sp)); return; }
+    lastTap = sp ? { sp, t: now } : null;
+  });
 }
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -2431,6 +2516,7 @@ function bindChecklistEditor(ed, btn) {
     document.body.appendChild(ov);
     ov.querySelector('.nf-back').onclick = close;
     bindChecklistEditor(area, ov.querySelector('.nf-check'));
+    bindEditorLinks(area);
     // Schriftgröße (merkt sich das Gerät); die Kreise der Checkliste wachsen mit, da sie in em bemessen sind
     const fs = () => Math.min(34, Math.max(13, state.ui.notesFont || 17));
     area.style.fontSize = fs() + 'px';
